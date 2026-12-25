@@ -34,6 +34,7 @@ class ScreenshotTest {
 
     @Test
     fun captureSabDriveScreens() {
+      try {
         ActivityScenario.launch(HomeActivity::class.java).use {
             Thread.sleep(3000)
             capture("sabdrive-home.png")
@@ -46,5 +47,12 @@ class ScreenshotTest {
                 capture("sabdrive-accounts.png")
             }.onFailure { println("Accounts tab capture failed: $it") }
         }
+      } catch (e: Throwable) {
+        runCatching {
+            val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null)
+            File(dir, "sabdrive-error.txt").writeText(e.stackTraceToString())
+        }
+        throw e
+      }
     }
 }
