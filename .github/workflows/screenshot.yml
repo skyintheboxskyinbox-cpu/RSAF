@@ -1,6 +1,9 @@
 name: SabDrive screenshots
 on:
   workflow_dispatch:
+  push:
+    branches: [build/day1]
+    paths: ['.github/workflows/screenshot.yml', 'app/src/androidTest/java/com/chiller3/rsaf/ScreenshotTest.kt']
 jobs:
   build-app:
     name: Build app
