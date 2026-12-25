@@ -73,11 +73,6 @@ import com.chiller3.rsaf.rclone.KeepAliveService
 import com.chiller3.rsaf.rclone.RcloneRpc
 import com.chiller3.rsaf.settings.SettingsActivity
 import com.chiller3.rsaf.ui.theme.AppTheme
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.hazeGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,7 +156,6 @@ fun SabDriveApp() {
     var unionName by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    val hazeState = rememberHazeState()
 
     LaunchedEffect(reload) {
         loading = true
@@ -234,13 +228,9 @@ fun SabDriveApp() {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .hazeGlass(
-                        input = HazeInput.Sources(hazeState),
-                        style = GlassStyle.regular.then {
-                            tint(Color.White.copy(alpha = 0.16f))
-                            shape(RoundedCornerShape(28.dp))
-                        },
-                    )
+                    // Glass-look fallback (Haze dropped Day-1: dependency verification).
+                    // Translucent surface + spring; real refraction Week-1.
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
@@ -272,7 +262,6 @@ fun SabDriveApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .hazeSource(hazeState),
         ) {
             AnimatedContent(targetState = tab, label = "tab") { current ->
                 when (current) {

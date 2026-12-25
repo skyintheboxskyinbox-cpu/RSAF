@@ -258,8 +258,6 @@ dependencies {
     implementation(libs.androidx.preference.ktx)
     implementation(libs.material)
     implementation(libs.tink.android)
-    implementation(libs.haze)
-    implementation(libs.haze.glass)
     implementation(files(rcbridgeAar))
 
     // Included only to work around R8 complaining about missing annotation classes referenced by
