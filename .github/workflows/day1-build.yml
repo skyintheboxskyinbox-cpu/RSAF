@@ -1,8 +1,6 @@
 name: Day1 arm64 debug
 on:
   workflow_dispatch:
-  push:
-    branches: [build/day1]
 permissions:
   contents: read
 jobs:

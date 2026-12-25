@@ -1,0 +1,45 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * SabDrive screenshot capture for Alex (emulator, empty-account first run).
+ */
+package com.chiller3.rsaf
+
+import android.graphics.Bitmap
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.chiller3.rsaf.home.HomeActivity
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+
+@RunWith(AndroidJUnit4::class)
+class ScreenshotTest {
+    private fun capture(name: String) {
+        Thread.sleep(2500)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot()
+        val dir = instrumentation.targetContext.getExternalFilesDir(null)
+        val file = File(dir, name)
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("screenshot $name empty", file.length() > 10_000)
+    }
+
+    @Test
+    fun captureSabDriveScreens() {
+        ActivityScenario.launch(HomeActivity::class.java).use {
+            capture("sabdrive-home.png")
+            onView(withText("Files")).perform(click())
+            capture("sabdrive-files.png")
+            onView(withText("Accounts")).perform(click())
+            capture("sabdrive-accounts.png")
+        }
+    }
+}
