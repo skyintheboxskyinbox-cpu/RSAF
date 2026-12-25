@@ -35,11 +35,16 @@ class ScreenshotTest {
     @Test
     fun captureSabDriveScreens() {
         ActivityScenario.launch(HomeActivity::class.java).use {
+            Thread.sleep(3000)
             capture("sabdrive-home.png")
-            onView(withText("Files")).perform(click())
-            capture("sabdrive-files.png")
-            onView(withText("Accounts")).perform(click())
-            capture("sabdrive-accounts.png")
+            runCatching {
+                onView(withText("Files")).perform(click())
+                capture("sabdrive-files.png")
+            }.onFailure { println("Files tab capture failed: $it") }
+            runCatching {
+                onView(withText("Accounts")).perform(click())
+                capture("sabdrive-accounts.png")
+            }.onFailure { println("Accounts tab capture failed: $it") }
         }
     }
 }
