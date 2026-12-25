@@ -24,7 +24,11 @@ class ScreenshotTest {
         Thread.sleep(2500)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot()
-        val dir = instrumentation.targetContext.getExternalFilesDir(null)
+        // AGP pulls additionalTestOutputDir to the host; app external files are
+        // deleted when connected tests uninstall the app.
+        val outDir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+        val dir = if (outDir != null) File(outDir).apply { mkdirs() }
+            else instrumentation.targetContext.getExternalFilesDir(null)
         val file = File(dir, name)
         FileOutputStream(file).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)

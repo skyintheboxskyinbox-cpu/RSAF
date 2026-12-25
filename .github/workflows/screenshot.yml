@@ -87,7 +87,7 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           # Debug build only since release builds require a signing key
-          script: ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.chiller3.rsaf.ScreenshotTest; mkdir -p screenshots; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-home.png screenshots/ || true; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-files.png screenshots/ || true; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-accounts.png screenshots/ || true; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-error.txt screenshots/ || true; adb logcat -d > screenshots/logcat.txt || true; ls -lh screenshots/; test -f screenshots/sabdrive-home.png
+          script: ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.chiller3.rsaf.ScreenshotTest; mkdir -p screenshots; find app/build -name 'sabdrive-*.png' -exec cp {} screenshots/ \; ; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-home.png screenshots/ || true; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-files.png screenshots/ || true; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-accounts.png screenshots/ || true; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-error.txt screenshots/ || true; adb logcat -d > screenshots/logcat.txt || true; ls -lh screenshots/; test -f screenshots/sabdrive-home.png
 
       - name: Upload screenshots
         if: always()
