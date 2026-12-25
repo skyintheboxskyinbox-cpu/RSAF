@@ -5,6 +5,8 @@
 package com.chiller3.rsaf
 
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -36,18 +38,34 @@ class ScreenshotTest {
         assertTrue("screenshot $name empty", file.length() > 10_000)
     }
 
+    private fun tap(xFraction: Float, yFraction: Float) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val metrics = instrumentation.targetContext.resources.displayMetrics
+        val x = metrics.widthPixels * xFraction
+        val y = metrics.heightPixels * yFraction
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(downTime, downTime + 100, MotionEvent.ACTION_UP, x, y, 0)
+        instrumentation.sendPointerSync(down)
+        instrumentation.sendPointerSync(up)
+        down.recycle(); up.recycle()
+        Thread.sleep(1000)
+    }
+
     @Test
     fun captureSabDriveScreens() {
       try {
         ActivityScenario.launch(HomeActivity::class.java).use {
             Thread.sleep(3000)
             capture("sabdrive-home.png")
+            // Compose text is not an Android TextView, so Espresso withText cannot
+            // find the bottom bar. Tap by screen fraction instead.
             runCatching {
-                onView(withText("Files")).perform(click())
+                tap(0.50f, 0.945f)
                 capture("sabdrive-files.png")
             }.onFailure { println("Files tab capture failed: $it") }
             runCatching {
-                onView(withText("Accounts")).perform(click())
+                tap(0.80f, 0.945f)
                 capture("sabdrive-accounts.png")
             }.onFailure { println("Accounts tab capture failed: $it") }
         }
