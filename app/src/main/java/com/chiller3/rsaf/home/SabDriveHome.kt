@@ -731,7 +731,10 @@ private fun HomeTab(
             }
         }
         item {
-            SearchPill("Search all files, folders and accounts...", onFiles)
+            SearchPill(
+                if (compact) "Search all files..." else "Search all files, folders and accounts...",
+                onFiles,
+            )
         }
         item {
             // Real counts from the union root listing; "—" until data exists.
@@ -906,7 +909,7 @@ private fun ActionTile(
                 },
             )
             .pressScale(onClick)
-            .padding(vertical = if (compact) 8.dp else 12.dp, horizontal = 4.dp),
+            .padding(vertical = if (compact) 8.dp else 12.dp, horizontal = if (compact) 2.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -914,7 +917,8 @@ private fun ActionTile(
         Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
         Text(
             label, color = if (filled) Color.White else p.text,
-            fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            fontSize = if (compact) 10.sp else 11.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1,
         )
     }
 }
