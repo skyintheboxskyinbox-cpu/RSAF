@@ -55,7 +55,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-${{ steps.get_version.outputs.compileSdk }}-${{ env.androidArch }}
+          key: avd-${{ steps.get_version.outputs.compileSdk }}-${{ env.androidArch }}-pixel6
 
       - name: Create AVD snapshot
         if: steps.avd-cache.outputs.cache-hit != 'true'
@@ -67,6 +67,9 @@ jobs:
           # api-level: ${{ steps.get_version.outputs.compileSdk }}.0
           api-level: 36
           arch: ${{ env.androidArch }}
+          # Tall 1080x2400 profile so Home shows categories + forecast
+          # like the GPT images (was short 320x640 default).
+          profile: pixel_6
           ndk: ${{ steps.get_version.outputs.ndkVersion }}
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
@@ -82,6 +85,9 @@ jobs:
           # api-level: ${{ steps.get_version.outputs.compileSdk }}.0
           api-level: 36
           arch: ${{ env.androidArch }}
+          # Tall 1080x2400 profile so Home shows categories + forecast
+          # like the GPT images (was short 320x640 default).
+          profile: pixel_6
           ndk: ${{ steps.get_version.outputs.ndkVersion }}
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none

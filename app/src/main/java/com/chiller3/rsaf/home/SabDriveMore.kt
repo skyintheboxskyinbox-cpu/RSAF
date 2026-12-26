@@ -109,9 +109,9 @@ fun UploadSheet(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when (state) {
-                        "done" -> "Upload ho gaya"
+                        "done" -> "Upload complete"
                         "error" -> "Upload fail"
-                        "cancelled" -> "Upload ruka"
+                        "cancelled" -> "Upload cancelled"
                         else -> if (paused) "Paused" else "Uploading"
                     },
                     color = p.text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
@@ -182,7 +182,7 @@ fun UploadSheet(
                         "done" -> "Done"
                         "error" -> error ?: "Error"
                         "cancelled" -> "Cancelled"
-                        else -> if (paused) "Paused hai" else "Upload ho raha hai…"
+                        else -> if (paused) "Paused" else "Uploading…"
                     },
                     color = p.sub, fontSize = 12.5.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -194,7 +194,7 @@ fun UploadSheet(
                 if (targetAccount != null) {
                     "Uploading to $targetAccount"
                 } else {
-                    "Sabse zyada khali account me jayega"
+                    "Goes to the account with the most free space"
                 },
                 if (targetFree != null) {
                     "Selected for its ${formatBytes(targetFree)} free space"
@@ -207,9 +207,9 @@ fun UploadSheet(
                 SabIcon.CheckCircle,
                 if (duplicate == "duplicate") p.amber else p.green,
                 when (duplicate) {
-                    "duplicate" -> "Same naam ki file pehle se hai"
+                    "duplicate" -> "A file with the same name already exists"
                     "none" -> "No duplicate found"
-                    else -> "Duplicate check nahi ho paya"
+                    else -> "Could not check for duplicates"
                 },
                 "File checked across connected accounts",
             )
@@ -224,7 +224,7 @@ fun UploadSheet(
                     SheetButton("Cancel", SabIcon.Close, p.red, Modifier.weight(1f), onCancel)
                 }
             } else {
-                GradientButton("Theek hai", Modifier.fillMaxWidth()) { onClose() }
+                GradientButton("OK", Modifier.fillMaxWidth()) { onClose() }
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -360,12 +360,12 @@ fun TrashScreen(
                         SabIconView(SabIcon.CheckCircle, p.green, size = 40.dp)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Trash khali hai", color = p.text,
+                            "Trash is empty", color = p.text,
                             fontSize = 16.sp, fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            "Delete ki hui files yahan dikhengi. Drive trash se " +
-                                "restore wala hissa agle step me aayega.",
+                            "Deleted files will appear here. Restoring from Drive trash " +
+                                "arrives in the next step.",
                             color = p.sub, fontSize = 13.sp, lineHeight = 18.sp,
                         )
                     }
@@ -561,8 +561,8 @@ fun AddAccountScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Advanced screen me Add remote → Drive chuno, Google login " +
-                            "setup karo, Allow dabao.",
+                        "On the Advanced screen, choose Add remote → Drive, sign in with Google, " +
+                            "then tap Allow.",
                         color = p.sub, fontSize = 12.sp, lineHeight = 17.sp,
                     )
                 }
@@ -730,9 +730,9 @@ fun BackupScreen(
                     Spacer(Modifier.height(5.dp))
                     Text(
                         if (hasUnion) {
-                            "Backup engine agle step me judega"
+                            "Backup engine arrives in the next step"
                         } else {
-                            "Pehle account jodo, phir backup shuru hoga"
+                            "Connect an account first, then backup can start"
                         },
                         color = p.sub, fontSize = 14.sp,
                     )
@@ -745,9 +745,9 @@ fun BackupScreen(
                         Spacer(Modifier.width(7.dp))
                         Text(
                             if (hasUnion) {
-                                "Files ek storage me safe hain"
+                                "Your files are safe in one storage"
                             } else {
-                                "Abhi kuch backup nahi hua"
+                                "Nothing backed up yet"
                             },
                             color = if (hasUnion) p.green else p.sub,
                             fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
@@ -796,7 +796,7 @@ fun BackupScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            "Preference save hoti hai; engine agle step me",
+                            "Your preference is saved; the engine arrives in the next step",
                             color = p.sub, fontSize = 12.5.sp,
                         )
                     }
@@ -881,14 +881,14 @@ fun BackupScreen(
             title = { Text("Backup engine next step", color = p.text, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Abhi backup engine bana nahi hai, isliye jhootha \"ho gaya\" " +
-                        "nahi bolenge. Aapki folder pasand save ho gayi hai. " +
-                        "Tab tak Upload se files ek storage me daal sakte ho.",
+                    "The backup engine is not built yet, so we will not pretend it is done. " +
+                        "Your folder choice has been saved. " +
+                        "Until then, use Upload to add files to one storage.",
                     color = p.sub,
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showEngineDialog = false }) { Text("Theek hai") }
+                TextButton(onClick = { showEngineDialog = false }) { Text("OK") }
             },
         )
     }

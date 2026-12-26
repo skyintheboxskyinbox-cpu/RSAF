@@ -287,7 +287,7 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                 }
             }
         } catch (e: Exception) {
-            message = "Account padhne me dikkat: ${e.message}"
+            message = "Could not read accounts: ${e.message}"
         }
         loading = false
     }
@@ -295,7 +295,7 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
     fun buildUnion() {
         val members = accounts.filter { it.healthy }.map { it.name }
         if (members.size < 2) {
-            message = "Pehle kam se kam 2 Drive account jodo"
+            message = "Connect at least 2 Drive accounts first"
             return
         }
         scope.launch {
@@ -318,10 +318,10 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                     }
                 }
                 journal(context, "union", UNION_NAME, "done:${members.size}")
-                message = "Ek storage ban gaya — ${members.size} account jud gaye"
+                message = "One storage is ready — ${members.size} accounts connected"
                 reload++
             } catch (e: Exception) {
-                message = "Ek storage nahi bana: ${e.message}"
+                message = "Could not create one storage: ${e.message}"
             }
         }
     }
@@ -333,7 +333,7 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
         if (uri == null) return@rememberLauncherForActivityResult
         if (union == null) {
             Toast.makeText(
-                context, "Pehle account jod ke ek storage banao", Toast.LENGTH_LONG,
+                context, "Connect accounts and create one storage first", Toast.LENGTH_LONG,
             ).show()
             return@rememberLauncherForActivityResult
         }
@@ -570,15 +570,15 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
             text = {
                 Text(
                     if (sick.isEmpty()) {
-                        "Sab theek hai. Koi notification nahi hai."
+                        "All good. No notifications."
                     } else {
-                        sick.joinToString("\n") { "${it.name} ko dhyaan chahiye — sign-in check karo." }
+                        sick.joinToString("\n") { "${it.name} needs attention — check its sign-in." }
                     },
                     color = p.sub,
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showBell = false }) { Text("Theek hai") }
+                TextButton(onClick = { showBell = false }) { Text("OK") }
             },
         )
     }
@@ -616,12 +616,12 @@ private fun HomeTab(
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = if (compact) 6.dp else 14.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 18.dp),
     ) {
         item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
             Column {
-                GradientHeading("Unified\n", "Cloud Storage", if (compact) 28 else 36)
+                GradientHeading("Unified\n", "Cloud Storage", if (compact) 28 else 38)
                 Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
                 Text(
                     "${accounts.size} Google accounts · One storage\nNo storage on your phone.",
@@ -631,7 +631,7 @@ private fun HomeTab(
                 )
                 if (loading) {
                     Spacer(Modifier.height(4.dp))
-                    Text("Account dekh raha hu…", color = p.accent, fontSize = 13.sp)
+                    Text("Checking accounts…", color = p.accent, fontSize = 13.sp)
                 }
             }
         }
@@ -716,7 +716,7 @@ private fun HomeTab(
         if (unionName == null && accounts.size >= 2) {
             item {
                 GradientButton(
-                    "Ek Storage Banao — saare account jodo",
+                    "Create One Storage — connect all accounts",
                     Modifier.fillMaxWidth(),
                     icon = SabIcon.Layers,
                     onClick = onBuildUnion,
@@ -762,32 +762,39 @@ private fun HomeTab(
             }
         }
         item {
-            GlassCard(Modifier.fillMaxWidth(), radius = 24.dp) {
+            GlassCard(Modifier.fillMaxWidth(), radius = 26.dp) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SabIconView(SabIcon.Rocket, p.text, size = 27.dp)
+                    SabIconView(SabIcon.Rocket, p.text, size = 29.dp)
                     Spacer(Modifier.width(12.dp))
-                    Text(
-                        if (accounts.isEmpty()) {
-                            "Connect accounts to\nsee forecast"
-                        } else {
-                            "Forecast ke liye kuch\ndin ka history chahiye"
-                        },
-                        color = p.sub, fontSize = 13.5.sp, lineHeight = 18.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(Modifier.width(1.dp).height(38.dp).background(p.rim))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Storage forecast",
+                            color = p.sub, fontSize = 12.5.sp,
+                        )
+                        Text(
+                            if (accounts.isEmpty()) {
+                                "Connect accounts to see it"
+                            } else {
+                                "Needs a few days of history"
+                            },
+                            color = p.accent, fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold, lineHeight = 18.sp,
+                        )
+                    }
+                    Box(Modifier.width(1.dp).height(42.dp).background(p.rim))
                     Spacer(Modifier.width(14.dp))
-                    SabIconView(SabIcon.CloudUpload, p.text, size = 27.dp)
+                    SabIconView(SabIcon.CloudUpload, p.text, size = 29.dp)
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            if (unionName != null) "Backup ready" else "No backup yet",
-                            color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            if (unionName != null) "Ready" else "— GB",
+                            color = p.accent, fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
                         )
-                        Text("backed up today: —", color = p.sub, fontSize = 12.5.sp)
+                        Text("backed up today", color = p.sub, fontSize = 12.sp)
                     }
                 }
             }
@@ -824,11 +831,11 @@ private fun StorageRing(
         free / 1_000_000_000f, spring(dampingRatio = 0.9f, stiffness = 90f), label = "countup",
     )
     Box(
-        Modifier.size(if (compact) 112.dp else 136.dp).pressScale(onTap),
+        Modifier.size(if (compact) 112.dp else 148.dp).pressScale(onTap),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = if (compact) 13.dp.toPx() else 15.dp.toPx()
+            val stroke = if (compact) 13.dp.toPx() else 16.dp.toPx()
             val inset = stroke / 2 + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             val topLeft = Offset(inset, inset)
@@ -851,6 +858,19 @@ private fun StorageRing(
                 startAngle = -90f, sweepAngle = 360f, useCenter = false,
                 topLeft = topLeft, size = arcSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            // Specular glint riding the top-left of the ring (liquid glass).
+            drawArc(
+                brush = Brush.sweepGradient(
+                    listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = if (p.dark) 0.55f else 0.75f),
+                        Color.Transparent,
+                    ),
+                ),
+                startAngle = -165f, sweepAngle = 95f, useCenter = false,
+                topLeft = topLeft, size = arcSize,
+                style = Stroke(width = stroke * 0.42f, cap = StrokeCap.Round),
             )
             if (animated > 0.003f) {
                 // Glow pass, then the gradient arc.
@@ -900,7 +920,7 @@ private fun ActionTile(
     val p = sabPalette()
     val shape = RoundedCornerShape(22.dp)
     Column(
-        modifier.height(if (compact) 64.dp else 74.dp)
+        modifier.height(if (compact) 64.dp else 80.dp)
             .then(
                 if (filled) {
                     Modifier.clip(shape).background(p.gradient)
@@ -910,6 +930,14 @@ private fun ActionTile(
                 },
             )
             .pressScale(onClick)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (filled) 0.26f else 0.10f),
+                        Color.Transparent,
+                    ),
+                ),
+            )
             .padding(vertical = if (compact) 8.dp else 12.dp, horizontal = if (compact) 2.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -933,7 +961,7 @@ private fun CategoryCard(
 ) {
     val p = sabPalette()
     Box(
-        modifier.height(104.dp).clip(RoundedCornerShape(22.dp))
+        modifier.height(112.dp).clip(RoundedCornerShape(24.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(color.copy(alpha = if (p.dark) 0.20f else 0.16f), p.glass),
@@ -960,9 +988,37 @@ private fun CategoryCard(
                     listOf(color.copy(alpha = 0.55f), color.copy(alpha = 0.95f)),
                 ),
             )
+            // Second, lighter wave cresting above the first + glow orb.
+            val wave2 = Path().apply {
+                moveTo(0f, size.height * 0.92f)
+                cubicTo(
+                    size.width * 0.35f, size.height * 0.70f,
+                    size.width * 0.6f, size.height * 1.02f,
+                    size.width, size.height * 0.82f,
+                )
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(wave2, Color.White.copy(alpha = if (p.dark) 0.14f else 0.20f))
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(color.copy(alpha = 0.45f), Color.Transparent),
+                    center = Offset(size.width * 0.85f, size.height * 0.12f),
+                    radius = size.width * 0.55f,
+                ),
+                radius = size.width * 0.55f,
+                center = Offset(size.width * 0.85f, size.height * 0.12f),
+            )
         }
         Column(Modifier.padding(12.dp)) {
-            SabIconView(icon, color, size = 26.dp)
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
+                    .background(color.copy(alpha = if (p.dark) 0.28f else 0.20f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                SabIconView(icon, color, size = 23.dp)
+            }
             Spacer(Modifier.height(8.dp))
             Text(label, color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1024,7 +1080,7 @@ private fun AccountsTab(
                 )
                 if (loading) {
                     Spacer(Modifier.height(4.dp))
-                    Text("Account dekh raha hu…", color = p.accent, fontSize = 13.sp)
+                    Text("Checking accounts…", color = p.accent, fontSize = 13.sp)
                 }
             }
         }
@@ -1136,20 +1192,14 @@ private fun AccountsTab(
         }
         if (accounts.isEmpty() && !loading) {
             item {
-                GlassCard(Modifier.fillMaxWidth(), radius = 24.dp) {
-                    Column(Modifier.padding(20.dp)) {
-                        Text(
-                            "Abhi koi account nahi juda", color = p.text,
-                            fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Pehla Google Drive account jodo — uski purani files bhi " +
-                                "ek storage me dikhengi.",
-                            color = p.sub, fontSize = 13.5.sp, lineHeight = 19.sp,
-                        )
-                    }
-                }
+                SabEmptyState(
+                    icon = SabIcon.People,
+                    title = "No account connected yet",
+                    description = "Connect your first Google Drive account — " +
+                        "its existing files will appear in one storage.",
+                    actionLabel = "Add Account",
+                    onAction = onAddAccount,
+                )
             }
         }
         items(accounts.chunked(2), key = { row -> row.joinToString("-") { it.name } }) { row ->
@@ -1178,8 +1228,8 @@ private fun AccountsTab(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            if (unionName == null) "Ek Storage Banao"
-                            else "Ek Storage dobara banao ($unionName)",
+                            if (unionName == null) "Create One Storage"
+                            else "Rebuild One Storage ($unionName)",
                             color = p.text, fontWeight = FontWeight.Bold, fontSize = 15.sp,
                         )
                     }

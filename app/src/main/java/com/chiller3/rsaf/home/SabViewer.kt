@@ -179,11 +179,11 @@ fun formatDuration(ms: Long): String {
 }
 
 private fun dateLabel(modTime: String): String {
-    if (modTime.length < 10) return "Purani files"
+    if (modTime.length < 10) return "Earlier files"
     val date = modTime.substring(0, 10)
     return when (date) {
-        LocalDate.now().toString() -> "Aaj"
-        LocalDate.now().minusDays(1).toString() -> "Kal"
+        LocalDate.now().toString() -> "Today"
+        LocalDate.now().minusDays(1).toString() -> "Yesterday"
         else -> date
     }
 }
@@ -215,9 +215,9 @@ fun GalleryScreen(
                 GradientHeading("", title, 30)
                 Text(
                     if (unionName == null) {
-                        "Account jodne ke baad photos/videos yahan dikhenge"
+                        "Photos and videos will appear here after you connect an account"
                     } else {
-                        "${sorted.size} items · ek storage se direct"
+                        "${sorted.size} items · direct from one storage"
                     },
                     color = p.sub, fontSize = 13.sp,
                 )
@@ -225,24 +225,12 @@ fun GalleryScreen(
         }
         Spacer(Modifier.height(14.dp))
         if (sorted.isEmpty()) {
-            GlassCard(Modifier.fillMaxWidth(), radius = 26.dp) {
-                Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    SabIconView(SabIcon.Image, p.accent, size = 44.dp)
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Abhi gallery khali hai", color = p.text,
-                        fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "Upload ki hui photos aur videos yahan gallery jaise " +
-                            "dikhenge — tap karte hi direct khulenge.",
-                        color = p.sub, fontSize = 13.5.sp, lineHeight = 19.sp,
-                    )
-                }
-            }
+            SabEmptyState(
+                icon = SabIcon.Image,
+                title = "Gallery is empty",
+                description = "Uploaded photos and videos will appear here " +
+                    "like a gallery — tap one and it opens directly.",
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
@@ -530,15 +518,15 @@ private fun VideoPlayerScreen(
                                     }
                                     player.setOnCompletionListener { playing = false }
                                     player.setOnErrorListener { _, what, extra ->
-                                        error = "Video chal nahi paya (error $what/$extra). " +
-                                            "Phone ka codec is format ko support nahi " +
-                                            "karta hoga — jaise kuch HEVC files."
+                                        error = "Could not play this video (error $what/$extra). " +
+                                            "Your phone's codec may not support this format — " +
+                                            "for example, some HEVC files."
                                         playing = false
                                         true
                                     }
                                     player.prepareAsync()
                                 } catch (e: Exception) {
-                                    error = "Video khul nahi paya: ${e.message}"
+                                    error = "Could not open video: ${e.message}"
                                 }
                             }
 
@@ -580,7 +568,7 @@ private fun VideoPlayerScreen(
                 Column(Modifier.padding(17.dp)) {
                     Text(error!!, color = p.red, fontSize = 14.sp, lineHeight = 20.sp)
                     Spacer(Modifier.height(12.dp))
-                    GradientButton("VLC / dusre player me kholo", Modifier.fillMaxWidth()) {
+                    GradientButton("Open in VLC / another player", Modifier.fillMaxWidth()) {
                         openExternal(context, unionName, file)
                     }
                 }
@@ -649,8 +637,8 @@ private fun VideoPlayerScreen(
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "Direct stream ho raha hai — poori file download nahi hoti. " +
-                    "Seek engine ke support par hai; phone par test baki hai.",
+                "Streaming directly — the whole file is not downloaded. " +
+                    "Seeking depends on engine support; phone testing is still pending.",
                 color = p.sub, fontSize = 12.sp, lineHeight = 17.sp,
             )
         }
@@ -681,13 +669,13 @@ private fun AudioPlayerScreen(
             }
             player.setOnCompletionListener { playing = false }
             player.setOnErrorListener { _, what, extra ->
-                error = "Audio chal nahi paya (error $what/$extra)."
+                error = "Could not play this audio (error $what/$extra)."
                 playing = false
                 true
             }
             player.prepareAsync()
         } catch (e: Exception) {
-            error = "Audio khul nahi paya: ${e.message}"
+            error = "Could not open audio: ${e.message}"
         }
         onDispose {
             runCatching { player.stop() }
@@ -806,13 +794,13 @@ private fun PdfViewerScreen(
                 docUriFor(unionName, file), "r",
             )
             if (fd == null) {
-                error = "PDF khul nahi paya"
+                error = "Could not open PDF"
             } else {
                 descriptor = fd
                 renderer = PdfRenderer(fd)
             }
         } catch (e: Exception) {
-            error = "PDF khul nahi paya: ${e.message}"
+            error = "Could not open PDF: ${e.message}"
         }
         onDispose {
             runCatching { renderer?.close() }
@@ -916,9 +904,9 @@ private fun TextViewerScreen(
                         val bytes = buffer.copyOf(total)
                         val truncated = bytes.size > cap
                         String(bytes, 0, minOf(bytes.size, cap), Charsets.UTF_8) +
-                            if (truncated) "\n\n… (badi file, pehla hissa dikha rahe hain)" else ""
-                    } ?: "File khul nahi payi"
-            }.getOrElse { "File khul nahi payi: ${it.message}" }
+                            if (truncated) "\n\n… (large file — showing the first part)" else ""
+                    } ?: "Could not open file"
+            }.getOrElse { "Could not open file: ${it.message}" }
         }
     }
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
@@ -959,16 +947,16 @@ private fun UnsupportedViewer(
                 SabIconView(SabIcon.Doc, p.accent, size = 46.dp)
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Ye file type app ke andar nahi khulta",
+                    "This file type does not open inside the app",
                     color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "Photos, videos, audio, PDF aur text SabDrive ke andar " +
-                        "direct khulte hain. Is file ko dusri app me kholo.",
+                    "Photos, videos, audio, PDF and text open directly inside SabDrive. " +
+                        "Open this file in another app.",
                     color = p.sub, fontSize = 13.5.sp, lineHeight = 19.sp,
                 )
                 Spacer(Modifier.height(16.dp))
-                GradientButton("Dusri app me kholo", Modifier.fillMaxWidth()) {
+                GradientButton("Open in another app", Modifier.fillMaxWidth()) {
                     openExternal(context, unionName, file)
                 }
             }
@@ -986,7 +974,7 @@ fun openExternal(context: Context, unionName: String, file: RcloneRpc.RemoteFile
         )
     } catch (e: Exception) {
         android.widget.Toast.makeText(
-            context, "File khul nahi payi: ${e.message}", android.widget.Toast.LENGTH_LONG,
+            context, "Could not open file: ${e.message}", android.widget.Toast.LENGTH_LONG,
         ).show()
     }
 }

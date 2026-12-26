@@ -128,7 +128,7 @@ fun FilesTab(
         try {
             files = withContext(Dispatchers.IO) { RcloneRpc.listFiles(unionName, path) }
         } catch (e: Exception) {
-            error = "Files nahi khuli: ${e.message}"
+            error = "Could not open files: ${e.message}"
             files = emptyList()
         }
         loading = false
@@ -168,7 +168,7 @@ fun FilesTab(
                     Text(
                         when {
                             unionName == null ->
-                                "Account jodo, files yahin dikhengi"
+                                "Connect an account — your files will appear here"
                             path.isNotEmpty() -> path
                             else -> "${files.count { !it.isDir }} files · One storage · " +
                                 "No downloads needed"
@@ -179,7 +179,7 @@ fun FilesTab(
                     if (path.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "← Peeche", color = p.accent, fontSize = 14.sp,
+                            "← Back", color = p.accent, fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.pressScale {
                                 path = path.substringBeforeLast('/', "")
@@ -199,7 +199,7 @@ fun FilesTab(
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             Text(
-                                "Band", color = p.accent, fontSize = 13.sp,
+                                "Close", color = p.accent, fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.pressScale {
                                     searching = false; query = ""
@@ -248,29 +248,15 @@ fun FilesTab(
             }
             if (unionName == null) {
                 item {
-                    GlassCard(Modifier.fillMaxWidth(), radius = 26.dp) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            SabIconView(SabIcon.Cloud, p.accent, size = 44.dp)
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                "Abhi koi storage nahi juda", color = p.text,
-                                fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(Modifier.height(5.dp))
-                            Text(
-                                "Google account jodo — purani files bhi ek jagah " +
-                                    "dikhengi, phone me download kiye bina.",
-                                color = p.sub, fontSize = 13.5.sp, lineHeight = 19.sp,
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            GradientButton("Add Account", icon = SabIcon.AddPerson) {
-                                onAddAccount()
-                            }
-                        }
-                    }
+                    SabEmptyState(
+                        icon = SabIcon.Cloud,
+                        title = "No storage connected yet",
+                        description = "Connect a Google account — your existing files " +
+                            "will appear in one place, without downloading them " +
+                            "to your phone.",
+                        actionLabel = "Add Account",
+                        onAction = onAddAccount,
+                    )
                 }
             } else {
                 if (folders.isNotEmpty()) {
@@ -323,28 +309,17 @@ fun FilesTab(
                 }
                 if (!loading && shown.isEmpty() && folders.isEmpty() && error == null) {
                     item {
-                        GlassCard(Modifier.fillMaxWidth(), radius = 24.dp) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(22.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                SabIconView(SabIcon.FolderOpen, p.sub, size = 40.dp)
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    if (query.isNotEmpty() || filter != FileFilter.All) {
-                                        "Kuch nahi mila"
-                                    } else {
-                                        "Yahan kuch nahi hai"
-                                    },
-                                    color = p.text, fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                )
-                                Text(
-                                    "Upload karke pehli file daalo.",
-                                    color = p.sub, fontSize = 13.sp,
-                                )
-                            }
-                        }
+                        SabEmptyState(
+                            icon = SabIcon.FolderOpen,
+                            title = if (query.isNotEmpty() || filter != FileFilter.All) {
+                                "Nothing found"
+                            } else {
+                                "Nothing here yet"
+                            },
+                            description = "Upload your first file to get started.",
+                            actionLabel = "Upload",
+                            onAction = onUpload,
+                        )
                     }
                 }
                 itemsIndexed(shown, key = { i, f -> "$i-${f.path}" }) { _, file ->
@@ -358,7 +333,7 @@ fun FilesTab(
                 }
                 item {
                     Text(
-                        "Trash kholo →", color = p.accent, fontSize = 14.sp,
+                        "Open Trash →", color = p.accent, fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.pressScale(onTrash).padding(vertical = 6.dp),
                     )
@@ -387,11 +362,11 @@ fun FilesTab(
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             containerColor = p.glassStrong,
-            title = { Text("Trash me bhejein?", color = p.text, fontWeight = FontWeight.Bold) },
+            title = { Text("Move to Trash?", color = p.text, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "\"${file.name}\" Trash me jayegi, hamesha ke liye nahi udegi. " +
-                        "Agar ye file kai account me hai to saari copy Trash me jayengi.",
+                    "\"${file.name}\" will move to Trash — it will not be deleted forever. " +
+                        "If this file exists in multiple accounts, every copy will move to Trash.",
                     color = p.sub,
                 )
             },
@@ -404,7 +379,7 @@ fun FilesTab(
                                 RcloneRpc.deleteFile(unionName!!, file.path)
                             }
                             journal(context, "delete-trash", file.path, "done")
-                            Toast.makeText(context, "Trash me gaya", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
                             reload++
                         } catch (e: Exception) {
                             Toast.makeText(
@@ -412,10 +387,10 @@ fun FilesTab(
                             ).show()
                         }
                     }
-                }) { Text("Trash me bhejo", color = p.red) }
+                }) { Text("Move to Trash", color = p.red) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("Ruko") }
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
             },
         )
     }
@@ -437,7 +412,7 @@ fun FilesTab(
                         reload++
                     } catch (e: Exception) {
                         Toast.makeText(
-                            context, "Naam nahi badla: ${e.message}", Toast.LENGTH_LONG,
+                            context, "Could not rename: ${e.message}", Toast.LENGTH_LONG,
                         ).show()
                     }
                 }
@@ -457,7 +432,7 @@ fun RenameDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = p.glassStrong,
-        title = { Text("Naam badlo", color = p.text, fontWeight = FontWeight.Bold) },
+        title = { Text("Rename", color = p.text, fontWeight = FontWeight.Bold) },
         text = {
             OutlinedTextField(
                 value = newName,
@@ -469,10 +444,10 @@ fun RenameDialog(
             TextButton(onClick = {
                 val target = newName.trim()
                 if (target.isEmpty() || target == file.name) onDismiss() else onRename(target)
-            }) { Text("Badlo") }
+            }) { Text("Rename") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Ruko") }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
 }
@@ -542,7 +517,7 @@ private fun FileRow(
                         onClick = { menu = false; onRename() },
                     )
                     DropdownMenuItem(
-                        text = { Text("Trash me bhejo") },
+                        text = { Text("Move to Trash") },
                         onClick = { menu = false; onDelete() },
                     )
                 }
@@ -593,7 +568,7 @@ fun PreviewScreen(
                 },
             )
         } catch (e: Exception) {
-            Toast.makeText(context, "File khul nahi payi: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Could not open file: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -610,7 +585,7 @@ fun PreviewScreen(
                 ),
             )
         } catch (e: Exception) {
-            Toast.makeText(context, "Share nahi hua: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Could not share: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -747,12 +722,12 @@ fun PreviewScreen(
                     Spacer(Modifier.height(18.dp))
                     GradientButton(
                         when {
-                            isVideo(file) -> "Play karo"
-                            isPhoto(file) -> "Photo kholo"
-                            isAudio(file) -> "Audio suno"
-                            isPdf(file) -> "PDF kholo"
-                            isText(file) -> "Padho"
-                            else -> "Kholo"
+                            isVideo(file) -> "Play"
+                            isPhoto(file) -> "Open photo"
+                            isAudio(file) -> "Play audio"
+                            isPdf(file) -> "Open PDF"
+                            isText(file) -> "Read"
+                            else -> "Open"
                         },
                         Modifier.fillMaxWidth(),
                         icon = if (isVideo(file) || isAudio(file)) {
@@ -809,7 +784,7 @@ fun PreviewScreen(
                                 fontSize = 15.sp, fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                "Coming soon — pin abhi bana nahi hai",
+                                "Coming soon — pinning is not built yet",
                                 color = p.sub, fontSize = 12.5.sp,
                             )
                         }
@@ -846,7 +821,7 @@ fun PreviewScreen(
                         onChanged()
                     } catch (e: Exception) {
                         Toast.makeText(
-                            context, "Naam nahi badla: ${e.message}", Toast.LENGTH_LONG,
+                            context, "Could not rename: ${e.message}", Toast.LENGTH_LONG,
                         ).show()
                     }
                 }
@@ -857,10 +832,10 @@ fun PreviewScreen(
         AlertDialog(
             onDismissRequest = { showDelete = false },
             containerColor = p.glassStrong,
-            title = { Text("Trash me bhejein?", color = p.text, fontWeight = FontWeight.Bold) },
+            title = { Text("Move to Trash?", color = p.text, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "\"${file.name}\" Trash me jayegi, hamesha ke liye nahi udegi.",
+                    "\"${file.name}\" will move to Trash — it will not be deleted forever.",
                     color = p.sub,
                 )
             },
@@ -873,7 +848,7 @@ fun PreviewScreen(
                                 RcloneRpc.deleteFile(unionName, file.path)
                             }
                             journal(context, "delete-trash", file.path, "done")
-                            Toast.makeText(context, "Trash me gaya", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
                             onChanged()
                         } catch (e: Exception) {
                             Toast.makeText(
@@ -881,10 +856,10 @@ fun PreviewScreen(
                             ).show()
                         }
                     }
-                }) { Text("Trash me bhejo", color = p.red) }
+                }) { Text("Move to Trash", color = p.red) }
             },
             dismissButton = {
-                TextButton(onClick = { showDelete = false }) { Text("Ruko") }
+                TextButton(onClick = { showDelete = false }) { Text("Cancel") }
             },
         )
     }

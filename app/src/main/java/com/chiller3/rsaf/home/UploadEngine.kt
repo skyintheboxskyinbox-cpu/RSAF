@@ -53,12 +53,12 @@ suspend fun uploadUriToUnion(
     )
     val created = DocumentsContract.createDocument(
         context.contentResolver, parentUri, picked.mime, picked.name,
-    ) ?: throw IllegalStateException("File nahi bani")
+    ) ?: throw IllegalStateException("Could not create file")
     try {
         val input = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("File khul nahi payi")
+            ?: throw IllegalStateException("Could not open file")
         val output = context.contentResolver.openOutputStream(created)
-            ?: throw IllegalStateException("Upload shuru nahi hua")
+            ?: throw IllegalStateException("Upload did not start")
         input.use { ins ->
             output.use { outs ->
                 val buffer = ByteArray(256 * 1024)

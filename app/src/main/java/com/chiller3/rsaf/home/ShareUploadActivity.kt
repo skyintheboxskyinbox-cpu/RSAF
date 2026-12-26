@@ -82,15 +82,15 @@ class ShareUploadActivity : BaseActivity() {
 private fun ShareUploadScreen(uris: List<Uri>, onDone: () -> Unit) {
     val context = LocalContext.current
     val p = sabPalette()
-    var status by remember { mutableStateOf("Taiyaar kar raha hu…") }
+    var status by remember { mutableStateOf("Getting ready…") }
     var detail by remember { mutableStateOf("") }
     var finished by remember { mutableStateOf(false) }
     var needsSetup by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (uris.isEmpty()) {
-            status = "Koi file nahi mili"
-            detail = "Share me file nahi aayi. Dobara try karo."
+            status = "No file received"
+            detail = "No file came through the share. Please try again."
             finished = true
             return@LaunchedEffect
         }
@@ -101,9 +101,9 @@ private fun ShareUploadScreen(uris: List<Uri>, onDone: () -> Unit) {
             }.getOrNull()
         }
         if (union == null) {
-            status = "Pehle ek storage banao"
-            detail = "SabDrive me Google account jod ke ek storage banao, " +
-                "phir Share se seedha upload hoga."
+            status = "Create one storage first"
+            detail = "Connect a Google account in SabDrive and create one storage, " +
+                "then Share will upload directly."
             needsSetup = true
             finished = true
             return@LaunchedEffect
@@ -113,7 +113,7 @@ private fun ShareUploadScreen(uris: List<Uri>, onDone: () -> Unit) {
         for (uri in uris) {
             try {
                 val picked = withContext(Dispatchers.IO) { queryPickedFile(context, uri) }
-                status = "Upload ho raha hai: ${picked.name}"
+                status = "Uploading: ${picked.name}"
                 detail = "${done + failed + 1} / ${uris.size} file"
                 withContext(Dispatchers.IO) {
                     uploadUriToUnion(
@@ -134,11 +134,11 @@ private fun ShareUploadScreen(uris: List<Uri>, onDone: () -> Unit) {
             }
         }
         status = when {
-            failed == 0 -> "Upload ho gaya"
+            failed == 0 -> "Upload complete"
             done == 0 -> "Upload fail"
-            else -> "$done ho gaya, $failed fail"
+            else -> "$done done, $failed failed"
         }
-        if (failed == 0) detail = "$done file ek storage me chali gayi."
+        if (failed == 0) detail = "$done file(s) added to one storage."
         finished = true
     }
 
@@ -161,7 +161,7 @@ private fun ShareUploadScreen(uris: List<Uri>, onDone: () -> Unit) {
                     Spacer(Modifier.height(20.dp))
                     if (finished) {
                         if (needsSetup) {
-                            GradientButton("SabDrive kholo", Modifier.fillMaxWidth()) {
+                            GradientButton("Open SabDrive", Modifier.fillMaxWidth()) {
                                 context.startActivity(
                                     Intent(context, HomeActivity::class.java),
                                 )
@@ -169,7 +169,7 @@ private fun ShareUploadScreen(uris: List<Uri>, onDone: () -> Unit) {
                             }
                             Spacer(Modifier.height(10.dp))
                         }
-                        GradientButton("Band karo", Modifier.fillMaxWidth()) { onDone() }
+                        GradientButton("Close", Modifier.fillMaxWidth()) { onDone() }
                     } else {
                         GradientBar(0.35f, Modifier.fillMaxWidth(), height = 9.dp)
                     }
