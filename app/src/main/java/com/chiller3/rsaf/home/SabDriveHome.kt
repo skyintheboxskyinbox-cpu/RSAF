@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -727,7 +728,7 @@ private fun HomeTab(
                 ActionTile(SabIcon.Upload, "Upload", true, Modifier.weight(1f), compact, onUpload)
                 ActionTile(SabIcon.Folder, "Files", false, Modifier.weight(1f), compact, onFiles)
                 ActionTile(SabIcon.Refresh, "Backup", false, Modifier.weight(1f), compact, onBackup)
-                ActionTile(SabIcon.AddPerson, "Add Account", false, Modifier.weight(1f), compact, onAddAccount)
+                ActionTile(SabIcon.AddPerson, if (compact) "Add\nAccount" else "Add Account", false, Modifier.weight(1f), compact, onAddAccount)
             }
         }
         item {
@@ -913,12 +914,14 @@ private fun ActionTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        SabIconView(icon, if (filled) Color.White else p.text, size = if (compact) 22.dp else 25.dp)
+        SabIconView(icon, if (filled) Color.White else p.text, size = if (compact) 20.dp else 25.dp)
         Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
         Text(
             label, color = if (filled) Color.White else p.text,
             fontSize = if (compact) 10.sp else 11.sp,
-            fontWeight = FontWeight.SemiBold, maxLines = 1,
+            lineHeight = if (compact) 11.sp else 14.sp,
+            textAlign = TextAlign.Center,
+            fontWeight = FontWeight.SemiBold, maxLines = 2,
         )
     }
 }
