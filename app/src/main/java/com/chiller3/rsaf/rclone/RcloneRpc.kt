@@ -653,6 +653,134 @@ object RcloneRpc {
         return VfsQueueStats(inProgress, pending)
     }
 
+
+    // ---- SabDrive Day-1 additions (GPL-3.0, same licence as RSAF) ----
+
+    /** Create (or replace) the one-storage union remote over [members]. */
+    fun createUnion(name: String, members: List<String>) {
+        require(members.isNotEmpty()) { "Union needs at least one account" }
+        val params = JSONObject()
+            .put("upstreams", members.joinToString(" ") { "$it:" })
+            .put("create_policy", "mfs")
+            .put("action_policy", "epall")
+            .put("search_policy", "ff")
+            .put("cache_time", "300")
+        val exists = name in remoteNames
+        invoke(
+            if (exists) "config/update" else "config/create",
+            JSONObject()
+                .put("name", name)
+                .apply { if (!exists) put("type", "union") }
+                .put("parameters", params)
+                .put("opt", JSONObject().put("nonInteractive", true).put("obscure", true)),
+        )
+        Rcbridge.rbCacheClearRemote("$name:", true)
+    }
+
+    data class RemoteFile(
+        val path: String,
+        val name: String,
+        val size: Long,
+        val mimeType: String,
+        val modTime: String,
+        val isDir: Boolean,
+    )
+
+    /** List one folder of a remote (union included). Path is relative, "" = root. */
+    fun listFiles(remote: String, path: String): List<RemoteFile> {
+        val output = invoke(
+            "operations/list",
+            JSONObject()
+                .put("fs", "$remote:")
+                .put("remote", path)
+                .put("opt", JSONObject().put("recurse", false)),
+            notifyBackup = false,
+        )
+        val list = output.optJSONArray("list") ?: return emptyList()
+        return List(list.length()) { i ->
+            val o = list.getJSONObject(i)
+            RemoteFile(
+                path = o.optString("Path"),
+                name = o.optString("Name"),
+                size = o.optLong("Size", -1),
+                mimeType = o.optString("MimeType"),
+                modTime = o.optString("ModTime"),
+                isDir = o.optBoolean("IsDir"),
+            )
+        }.sortedWith(compareByDescending<RemoteFile> { it.isDir }.thenBy { it.name.lowercase() })
+    }
+
+    /** Delete a file. Drive remotes move it to trash by default (use_trash). */
+    fun deleteFile(remote: String, path: String) {
+        invoke(
+            "operations/deletefile",
+            JSONObject().put("fs", "$remote:").put("remote", path),
+            notifyBackup = false,
+        )
+    }
+
+    fun renameFile(remote: String, fromPath: String, toPath: String) {
+        invoke(
+            "operations/movefile",
+            JSONObject()
+                .put("srcFs", "$remote:").put("srcRemote", fromPath)
+                .put("dstFs", "$remote:").put("dstRemote", toPath),
+            notifyBackup = false,
+        )
+    }
+
+    fun makeDir(remote: String, path: String) {
+        invoke(
+            "operations/mkdir",
+            JSONObject().put("fs", "$remote:").put("remote", path),
+            notifyBackup = false,
+        )
+    }
+
+
+    /** Recursive listing of a whole remote (for the local search index). */
+    fun listFilesRecursive(remote: String): List<RemoteFile> {
+        val output = invoke(
+            "operations/list",
+            JSONObject()
+                .put("fs", "$remote:")
+                .put("remote", "")
+                .put(
+                    "opt",
+                    JSONObject().put("recurse", true).put("maxDepth", -1),
+                ),
+            notifyBackup = false,
+        )
+        val list = output.optJSONArray("list") ?: return emptyList()
+        return List(list.length()) { i ->
+            val o = list.getJSONObject(i)
+            RemoteFile(
+                path = o.optString("Path"),
+                name = o.optString("Name"),
+                size = o.optLong("Size", -1),
+                mimeType = o.optString("MimeType"),
+                modTime = o.optString("ModTime"),
+                isDir = o.optBoolean("IsDir"),
+            )
+        }
+    }
+
+    /**
+     * Anyone-with-link URL for a file in a real account remote
+     * (operations/publiclink). Union remotes do not support this, so the
+     * caller passes the account that actually holds the file.
+     */
+    fun publicLink(remote: String, path: String): String {
+        val output = invoke(
+            "operations/publiclink",
+            JSONObject().put("fs", "$remote:").put("remote", path),
+            notifyBackup = false,
+        )
+        return output.optString("url").ifEmpty {
+            throw IllegalStateException("Drive did not return a link")
+        }
+    }
+
     fun authorizeUrl(): String? {
         val output = invoke("config/oauthstatus", JSONObject())
 
