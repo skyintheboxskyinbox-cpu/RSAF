@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -606,20 +607,26 @@ private fun HomeTab(
     val used = accounts.sumOf { it.usage?.used ?: 0 }
     val free = accounts.sumOf { it.usage?.free ?: 0 }
     val healthy = accounts.count { it.healthy }
+    // Short screens (e.g. 320x640): compact heading/hero/ring so the
+    // Upload/Files/Backup/Add Account row sits fully above the floating
+    // dock without scrolling. Tall phones keep the GPT layout as-is.
+    val compact = LocalConfiguration.current.screenHeightDp < 700
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = if (compact) 6.dp else 14.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp),
     ) {
         item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
             Column {
-                GradientHeading("Unified\n", "Cloud Storage", 36)
-                Spacer(Modifier.height(8.dp))
+                GradientHeading("Unified\n", "Cloud Storage", if (compact) 28 else 36)
+                Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
                 Text(
                     "${accounts.size} Google accounts · One storage\nNo storage on your phone.",
-                    color = p.sub, fontSize = 15.sp, lineHeight = 21.sp,
+                    color = p.sub,
+                    fontSize = if (compact) 13.5.sp else 15.sp,
+                    lineHeight = if (compact) 18.sp else 21.sp,
                 )
                 if (loading) {
                     Spacer(Modifier.height(4.dp))
@@ -630,10 +637,16 @@ private fun HomeTab(
         item {
             GlassCard(Modifier.fillMaxWidth(), radius = 30.dp) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 18.dp),
+                    Modifier.fillMaxWidth().padding(
+                        horizontal = 14.dp,
+                        vertical = if (compact) 12.dp else 18.dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StorageRing(total = total, used = used, free = free, onTap = onAccounts)
+                    StorageRing(
+                        total = total, used = used, free = free,
+                        compact = compact, onTap = onAccounts,
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -643,16 +656,17 @@ private fun HomeTab(
                         }
                         val (num, unit) = gbParts(total)
                         Text(
-                            "$num $unit", color = p.text, fontSize = 24.sp,
+                            "$num $unit", color = p.text,
+                            fontSize = if (compact) 21.sp else 24.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
                         LegendRow(Color(0xFF9D7BFF), "Used", formatBytes(used))
-                        Spacer(Modifier.height(6.dp))
-                        LegendRow(p.track, "Free", formatBytes(free))
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
+                        LegendRow(ringTrackColor(p.dark), "Free", formatBytes(free))
+                        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
                         Box(Modifier.fillMaxWidth().height(1.dp).background(p.rim))
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
                         Row(
                             Modifier.fillMaxWidth().pressScale(onAccounts),
                             verticalAlignment = Alignment.CenterVertically,
@@ -666,7 +680,7 @@ private fun HomeTab(
                             Spacer(Modifier.weight(1f))
                             SabIconView(SabIcon.ChevronRight, p.sub, size = 17.dp)
                         }
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
                         Row(
                             Modifier.fillMaxWidth().pressScale(onAccounts),
                             verticalAlignment = Alignment.CenterVertically,
@@ -710,10 +724,10 @@ private fun HomeTab(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                ActionTile(SabIcon.Upload, "Upload", filled = true, Modifier.weight(1f), onUpload)
-                ActionTile(SabIcon.Folder, "Files", filled = false, Modifier.weight(1f), onFiles)
-                ActionTile(SabIcon.Refresh, "Backup", filled = false, Modifier.weight(1f), onBackup)
-                ActionTile(SabIcon.AddPerson, "Add Account", filled = false, Modifier.weight(1f), onAddAccount)
+                ActionTile(SabIcon.Upload, "Upload", true, Modifier.weight(1f), compact, onUpload)
+                ActionTile(SabIcon.Folder, "Files", false, Modifier.weight(1f), compact, onFiles)
+                ActionTile(SabIcon.Refresh, "Backup", false, Modifier.weight(1f), compact, onBackup)
+                ActionTile(SabIcon.AddPerson, "Add Account", false, Modifier.weight(1f), compact, onAddAccount)
             }
         }
         item {
@@ -788,8 +802,15 @@ private fun LegendRow(color: Color, label: String, value: String) {
     }
 }
 
+/** Faint purple ring track: clearly visible even at 0 GB, both themes. */
+private fun ringTrackColor(dark: Boolean): Color =
+    if (dark) Color(0xFF8B6FF0).copy(alpha = 0.42f)
+    else Color(0xFF9D7BFF).copy(alpha = 0.38f)
+
 @Composable
-private fun StorageRing(total: Long, used: Long, free: Long, onTap: () -> Unit) {
+private fun StorageRing(
+    total: Long, used: Long, free: Long, compact: Boolean = false, onTap: () -> Unit,
+) {
     val p = sabPalette()
     val fraction = if (total > 0) (used.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
     val animated by animateFloatAsState(
@@ -799,16 +820,30 @@ private fun StorageRing(total: Long, used: Long, free: Long, onTap: () -> Unit) 
         free / 1_000_000_000f, spring(dampingRatio = 0.9f, stiffness = 90f), label = "countup",
     )
     Box(
-        Modifier.size(136.dp).pressScale(onTap),
+        Modifier.size(if (compact) 112.dp else 136.dp).pressScale(onTap),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = 15.dp.toPx()
+            val stroke = if (compact) 13.dp.toPx() else 15.dp.toPx()
             val inset = stroke / 2 + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             val topLeft = Offset(inset, inset)
+            // Soft purple glow under the track, then the faint purple
+            // track itself — the full ring reads even with no accounts.
             drawArc(
-                color = p.track.copy(alpha = if (p.dark) 0.55f else 0.8f),
+                color = Color(0xFF9D7BFF).copy(alpha = if (p.dark) 0.16f else 0.14f),
+                startAngle = -90f, sweepAngle = 360f, useCenter = false,
+                topLeft = topLeft, size = arcSize,
+                style = Stroke(width = stroke + 10.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawArc(
+                brush = Brush.sweepGradient(
+                    listOf(
+                        ringTrackColor(p.dark),
+                        Color(0xFFF07BD8).copy(alpha = if (p.dark) 0.30f else 0.26f),
+                        ringTrackColor(p.dark),
+                    ),
+                ),
                 startAngle = -90f, sweepAngle = 360f, useCenter = false,
                 topLeft = topLeft, size = arcSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
@@ -835,31 +870,33 @@ private fun StorageRing(total: Long, used: Long, free: Long, onTap: () -> Unit) 
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            SabIconView(SabIcon.Cloud, p.accent, size = 30.dp)
+            SabIconView(SabIcon.Cloud, p.accent, size = if (compact) 24.dp else 30.dp)
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     if (freeGb >= 100 || freeGb == 0f) String.format("%.0f", freeGb)
                     else String.format("%.1f", freeGb),
-                    color = p.text, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold,
+                    color = p.text, fontSize = if (compact) 24.sp else 29.sp,
+                    fontWeight = FontWeight.ExtraBold,
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("GB", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                Text("GB", color = p.text, fontSize = if (compact) 14.sp else 16.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 4.dp))
             }
-            Text("Free", color = p.sub, fontSize = 14.sp)
+            Text("Free", color = p.sub, fontSize = if (compact) 12.sp else 14.sp)
         }
     }
 }
 
 @Composable
 private fun ActionTile(
-    icon: SabIcon, label: String, filled: Boolean, modifier: Modifier, onClick: () -> Unit,
+    icon: SabIcon, label: String, filled: Boolean, modifier: Modifier,
+    compact: Boolean = false, onClick: () -> Unit,
 ) {
     val p = sabPalette()
     val shape = RoundedCornerShape(22.dp)
     Column(
-        modifier.height(74.dp)
+        modifier.height(if (compact) 64.dp else 74.dp)
             .then(
                 if (filled) {
                     Modifier.clip(shape).background(p.gradient)
@@ -869,12 +906,12 @@ private fun ActionTile(
                 },
             )
             .pressScale(onClick)
-            .padding(vertical = 12.dp, horizontal = 4.dp),
+            .padding(vertical = if (compact) 8.dp else 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        SabIconView(icon, if (filled) Color.White else p.text, size = 25.dp)
-        Spacer(Modifier.height(6.dp))
+        SabIconView(icon, if (filled) Color.White else p.text, size = if (compact) 22.dp else 25.dp)
+        Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
         Text(
             label, color = if (filled) Color.White else p.text,
             fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
