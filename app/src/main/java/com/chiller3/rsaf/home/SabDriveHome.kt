@@ -1,6 +1,8 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-only
- * SabDrive Day-1 home UI, built on RSAF (GPL-3.0). Engine untouched.
+ * SabDrive UI matching the GPT UI pack (Dark/Light, 8 screens), built on
+ * RSAF (GPL-3.0). Engine/SAF/config/union/quota logic untouched; only UI
+ * wiring. Real data only: no sample numbers are shown as if real.
  */
 package com.chiller3.rsaf.home
 
@@ -8,9 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -18,38 +19,36 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,7 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -78,8 +79,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 const val UNION_NAME = "sabdrive"
+const val MAX_ACCOUNTS = 50
 
-// ---- Foundations for Week-1 (index / journal / quota history). Schema first, features later. ----
+// ---- Foundations for Week-1 (index / journal / quota history). ----
 data class IndexEntry(
     val account: String, val driveFileId: String, val parentId: String, val path: String,
     val name: String, val mime: String, val size: Long, val md5: String?, val sha256: String?,
@@ -100,26 +102,51 @@ data class AccountInfo(
     val error: String?,
 )
 
-private val segmentColors = listOf(
-    Color(0xFF2E7D6B), Color(0xFFF2A93B), Color(0xFF4C7DD9), Color(0xFFE15A97),
-    Color(0xFF7A5FD0), Color(0xFF38A3A5), Color(0xFFD96C4C), Color(0xFF6FA84C),
-    Color(0xFF9AA3AD),
-)
+enum class SubScreen { None, Trash, AddAccount, Backup, Preview }
+
+class Flag {
+    @Volatile var value: Boolean = false
+}
 
 fun formatBytes(bytes: Long?): String {
-    if (bytes == null || bytes < 0) return "?"
+    if (bytes == null || bytes < 0) return "—"
     val gb = bytes / 1_000_000_000.0
     if (gb >= 1) return String.format("%.1f GB", gb)
     val mb = bytes / 1_000_000.0
     if (mb >= 1) return String.format("%.0f MB", mb)
-    return "${bytes / 1000} KB"
+    if (bytes >= 1000) return "${bytes / 1000} KB"
+    return "$bytes B"
 }
 
-private fun journal(context: Context, type: String, path: String, state: String) {
+/** "337.5" + "GB" style split for big numbers. */
+fun gbParts(bytes: Long): Pair<String, String> {
+    val gb = bytes / 1_000_000_000.0
+    return if (gb >= 100 || gb == 0.0) {
+        String.format("%.0f", gb) to "GB"
+    } else {
+        String.format("%.1f", gb) to "GB"
+    }
+}
+
+fun journal(context: Context, type: String, path: String, state: String) {
     val prefs = context.getSharedPreferences("sabdrive_journal", Context.MODE_PRIVATE)
     val old = prefs.getString("entries", "") ?: ""
     val line = "${System.currentTimeMillis()}|$type|$path|$state"
     prefs.edit().putString("entries", (line + "\n" + old).lines().take(200).joinToString("\n")).apply()
+}
+
+fun journalEntries(context: Context): List<JournalEntry> {
+    val raw = context.getSharedPreferences("sabdrive_journal", Context.MODE_PRIVATE)
+        .getString("entries", "") ?: ""
+    return raw.lines().mapNotNull { line ->
+        val parts = line.split("|")
+        if (parts.size < 4) null
+        else JournalEntry(
+            id = parts[0].toLongOrNull() ?: 0, type = parts[1], source = parts[2],
+            targetAccount = null, path = parts[2], size = -1, state = parts[3],
+            time = parts[0].toLongOrNull() ?: 0,
+        )
+    }
 }
 
 private fun saveQuotaHistory(context: Context, accounts: List<AccountInfo>) {
@@ -142,20 +169,87 @@ class HomeActivity : BaseActivity() {
 
     @Composable
     override fun ActivityContent() {
-        AppTheme { SabDriveApp() }
+        val context = LocalContext.current
+        val systemDark = isSystemInDarkTheme()
+        // Debug-only screenshot hook: intent extras force theme/screen so the
+        // emulator test can capture dark+light. No effect in release builds.
+        val debugTheme = if (BuildConfig.DEBUG) intent?.getStringExtra("sab_theme") else null
+        val debugScreen = if (BuildConfig.DEBUG) intent?.getStringExtra("sab_screen") else null
+        var darkOverride by remember {
+            mutableStateOf<Boolean?>(
+                when (debugTheme) {
+                    "dark" -> true
+                    "light" -> false
+                    else -> when (
+                        context.getSharedPreferences("sabdrive_ui", Context.MODE_PRIVATE)
+                            .getString("theme", "system")
+                    ) {
+                        "dark" -> true
+                        "light" -> false
+                        else -> null
+                    }
+                },
+            )
+        }
+        AppTheme(darkThemeOverride = darkOverride) {
+            SabDriveApp(
+                initialScreen = debugScreen,
+                onToggleTheme = {
+                    val next = !(darkOverride ?: systemDark)
+                    darkOverride = next
+                    context.getSharedPreferences("sabdrive_ui", Context.MODE_PRIVATE)
+                        .edit().putString("theme", if (next) "dark" else "light").apply()
+                },
+            )
+        }
     }
 }
 
 @Composable
-fun SabDriveApp() {
+fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember {
+        mutableIntStateOf(
+            when (initialScreen) {
+                "files" -> 1
+                "accounts" -> 2
+                else -> 0
+            },
+        )
+    }
+    var sub by remember {
+        mutableStateOf(
+            when (initialScreen) {
+                "trash" -> SubScreen.Trash
+                "add" -> SubScreen.AddAccount
+                "backup" -> SubScreen.Backup
+                else -> SubScreen.None
+            },
+        )
+    }
+    var previewFile by remember { mutableStateOf<RcloneRpc.RemoteFile?>(null) }
     var loading by remember { mutableStateOf(true) }
     var accounts by remember { mutableStateOf<List<AccountInfo>>(emptyList()) }
     var unionName by remember { mutableStateOf<String?>(null) }
+    var rootFiles by remember { mutableStateOf<List<RcloneRpc.RemoteFile>>(emptyList()) }
     var message by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    var filesReload by remember { mutableIntStateOf(0) }
+    var showBell by remember { mutableStateOf(false) }
+
+    // Upload sheet state (real picked file + real byte progress).
+    var uploadVisible by remember { mutableStateOf(false) }
+    var uploadName by remember { mutableStateOf("") }
+    var uploadSize by remember { mutableLongStateOf(-1L) }
+    var uploadMime by remember { mutableStateOf("") }
+    var uploadCopied by remember { mutableLongStateOf(0L) }
+    var uploadState by remember { mutableStateOf("idle") } // running/done/error/cancelled
+    var uploadPaused by remember { mutableStateOf(false) }
+    var uploadError by remember { mutableStateOf<String?>(null) }
+    var uploadDuplicate by remember { mutableStateOf<String?>(null) }
+    val cancelFlag = remember { Flag() }
+    val pauseFlag = remember { Flag() }
 
     LaunchedEffect(reload) {
         loading = true
@@ -176,6 +270,11 @@ fun SabDriveApp() {
             accounts = accs
             unionName = union
             saveQuotaHistory(context, accs)
+            if (union != null) {
+                rootFiles = withContext(Dispatchers.IO) {
+                    runCatching { RcloneRpc.listFiles(union, "") }.getOrDefault(emptyList())
+                }
+            }
         } catch (e: Exception) {
             message = "Account padhne me dikkat: ${e.message}"
         }
@@ -185,7 +284,7 @@ fun SabDriveApp() {
     fun buildUnion() {
         val members = accounts.filter { it.healthy }.map { it.name }
         if (members.size < 2) {
-            message = "Pehle kam se kam 2 Drive account jodo bhai"
+            message = "Pehle kam se kam 2 Drive account jodo"
             return
         }
         scope.launch {
@@ -216,64 +315,220 @@ fun SabDriveApp() {
         }
     }
 
-    Scaffold(
-        bottomBar = {
-            val barScale by animateFloatAsState(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 300f),
-                label = "bar",
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    // Glass-look fallback (Haze dropped Day-1: dependency verification).
-                    // Translucent surface + spring; real refraction Week-1.
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                listOf("Home", "Files", "Accounts").forEachIndexed { i, label ->
-                    val selected = tab == i
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary
-                                else Color.Transparent,
+    val uploadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        val union = unionName
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (union == null) {
+            Toast.makeText(
+                context, "Pehle account jod ke ek storage banao", Toast.LENGTH_LONG,
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val picked = withContext(Dispatchers.IO) { queryPickedFile(context, uri) }
+            uploadName = picked.name
+            uploadSize = picked.size
+            uploadMime = picked.mime
+            uploadCopied = 0
+            uploadState = "running"
+            uploadPaused = false
+            uploadError = null
+            uploadDuplicate = null
+            cancelFlag.value = false
+            pauseFlag.value = false
+            uploadVisible = true
+            // Real duplicate check against the union root listing.
+            uploadDuplicate = withContext(Dispatchers.IO) {
+                runCatching {
+                    val names = RcloneRpc.listFiles(union, "").map { it.name.lowercase() }
+                    if (picked.name.lowercase() in names) "duplicate" else "none"
+                }.getOrNull()
+            }
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    uploadUriToUnion(
+                        context, union, "", uri, picked,
+                        isPaused = { pauseFlag.value },
+                        isCancelled = { cancelFlag.value },
+                        onProgress = { uploadCopied = it },
+                    )
+                }
+                journal(context, "upload", name, "done")
+                uploadState = "done"
+                filesReload++
+                reload++
+            } catch (e: UploadCancelled) {
+                journal(context, "upload", picked.name, "cancelled")
+                uploadState = "cancelled"
+            } catch (e: Exception) {
+                journal(context, "upload", picked.name, "failed")
+                uploadState = "error"
+                uploadError = e.message
+            }
+        }
+    }
+
+    fun startUpload() = uploadLauncher.launch(arrayOf("*/*"))
+
+    BackHandler(enabled = sub != SubScreen.None || uploadVisible) {
+        if (uploadVisible) uploadVisible = false else sub = SubScreen.None
+    }
+
+    val dockTab = when (sub) {
+        SubScreen.Trash, SubScreen.Preview -> 1
+        SubScreen.AddAccount -> 2
+        SubScreen.Backup -> 0
+        SubScreen.None -> tab
+    }
+    val sick = accounts.filter { !it.healthy }
+
+    SabBackground {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 104.dp),
+                ) {
+                    AnimatedContent(targetState = sub to tab, label = "screen") { (currentSub, currentTab) ->
+                        when (currentSub) {
+                            SubScreen.Trash -> TrashScreen(
+                                onTopSearch = { sub = SubScreen.None; tab = 1 },
+                                onBell = { showBell = true },
+                                onAvatar = onToggleTheme,
+                                bellDot = sick.isNotEmpty(),
                             )
-                            .clickable { tab = i }
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
-                    ) {
-                        Text(
-                            label,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        )
+                            SubScreen.AddAccount -> AddAccountScreen(
+                                accountCount = accounts.size,
+                                onTopSearch = { sub = SubScreen.None; tab = 1 },
+                                onBell = { showBell = true },
+                                onAvatar = onToggleTheme,
+                                bellDot = sick.isNotEmpty(),
+                            )
+                            SubScreen.Backup -> BackupScreen(
+                                rootFiles = rootFiles,
+                                hasUnion = unionName != null,
+                                onTopSearch = { sub = SubScreen.None; tab = 1 },
+                                onBell = { showBell = true },
+                                onAvatar = onToggleTheme,
+                                bellDot = sick.isNotEmpty(),
+                            )
+                            SubScreen.Preview -> {
+                                val file = previewFile
+                                if (file != null && unionName != null) {
+                                    PreviewScreen(
+                                        file = file,
+                                        unionName = unionName!!,
+                                        onBack = { sub = SubScreen.None },
+                                        onChanged = { filesReload++; sub = SubScreen.None },
+                                    )
+                                } else {
+                                    LaunchedEffect(Unit) { sub = SubScreen.None }
+                                }
+                            }
+                            SubScreen.None -> when (currentTab) {
+                                0 -> HomeTab(
+                                    accounts = accounts,
+                                    unionName = unionName,
+                                    rootFiles = rootFiles,
+                                    loading = loading,
+                                    message = message,
+                                    onAccounts = { tab = 2 },
+                                    onFiles = { tab = 1 },
+                                    onUpload = { startUpload() },
+                                    onBackup = { sub = SubScreen.Backup },
+                                    onAddAccount = { sub = SubScreen.AddAccount },
+                                    onBuildUnion = { buildUnion() },
+                                    onTopSearch = { tab = 1 },
+                                    onBell = { showBell = true },
+                                    onAvatar = onToggleTheme,
+                                    bellDot = sick.isNotEmpty(),
+                                )
+                                1 -> FilesTab(
+                                    unionName = unionName,
+                                    reloadSignal = filesReload,
+                                    onUpload = { startUpload() },
+                                    onPreview = { previewFile = it; sub = SubScreen.Preview },
+                                    onTrash = { sub = SubScreen.Trash },
+                                    onAddAccount = { sub = SubScreen.AddAccount },
+                                    onTopSearch = { },
+                                    onBell = { showBell = true },
+                                    onAvatar = onToggleTheme,
+                                    bellDot = sick.isNotEmpty(),
+                                )
+                                else -> AccountsTab(
+                                    accounts = accounts,
+                                    unionName = unionName,
+                                    loading = loading,
+                                    onBuildUnion = { buildUnion() },
+                                    onRefresh = { reload++ },
+                                    onAddAccount = { sub = SubScreen.AddAccount },
+                                    onTopSearch = { tab = 1 },
+                                    onBell = { showBell = true },
+                                    onAvatar = onToggleTheme,
+                                    bellDot = sick.isNotEmpty(),
+                                )
+                            }
+                        }
                     }
                 }
             }
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            AnimatedContent(targetState = tab, label = "tab") { current ->
-                when (current) {
-                    0 -> HomeTab(accounts, unionName, loading, message,
-                        onAccounts = { tab = 2 }, onFiles = { tab = 1 },
-                        onBuildUnion = { buildUnion() }, onRefresh = { reload++ })
-                    1 -> FilesTab(unionName)
-                    else -> AccountsTab(accounts, unionName, loading,
-                        onBuildUnion = { buildUnion() }, onRefresh = { reload++ })
+            Box(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(bottom = 14.dp),
+            ) {
+                SabDock(dockTab) { i ->
+                    sub = SubScreen.None
+                    tab = i
                 }
             }
+            if (uploadVisible) {
+                val mostFree = accounts.filter { it.healthy }
+                    .maxByOrNull { it.usage?.free ?: -1 }
+                UploadSheet(
+                    name = uploadName,
+                    size = uploadSize,
+                    mime = uploadMime,
+                    copied = uploadCopied,
+                    state = uploadState,
+                    paused = uploadPaused,
+                    error = uploadError,
+                    duplicate = uploadDuplicate,
+                    targetAccount = mostFree?.name,
+                    targetFree = mostFree?.usage?.free,
+                    onPauseToggle = {
+                        uploadPaused = !uploadPaused
+                        pauseFlag.value = uploadPaused
+                    },
+                    onCancel = { cancelFlag.value = true },
+                    onClose = { uploadVisible = false },
+                )
+            }
         }
+    }
+
+    if (showBell) {
+        val p = sabPalette()
+        AlertDialog(
+            onDismissRequest = { showBell = false },
+            containerColor = p.glassStrong,
+            title = { Text("Notifications", color = p.text, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (sick.isEmpty()) {
+                        "Sab theek hai. Koi notification nahi hai."
+                    } else {
+                        sick.joinToString("\n") { "${it.name} ko dhyaan chahiye — sign-in check karo." }
+                    },
+                    color = p.sub,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showBell = false }) { Text("Theek hai") }
+            },
+        )
     }
 }
 
@@ -281,167 +536,359 @@ fun SabDriveApp() {
 private fun HomeTab(
     accounts: List<AccountInfo>,
     unionName: String?,
+    rootFiles: List<RcloneRpc.RemoteFile>,
     loading: Boolean,
     message: String?,
     onAccounts: () -> Unit,
     onFiles: () -> Unit,
+    onUpload: () -> Unit,
+    onBackup: () -> Unit,
+    onAddAccount: () -> Unit,
     onBuildUnion: () -> Unit,
-    onRefresh: () -> Unit,
+    onTopSearch: () -> Unit,
+    onBell: () -> Unit,
+    onAvatar: () -> Unit,
+    bellDot: Boolean,
 ) {
+    val p = sabPalette()
     val total = accounts.sumOf { it.usage?.total ?: 0 }
     val used = accounts.sumOf { it.usage?.used ?: 0 }
     val free = accounts.sumOf { it.usage?.free ?: 0 }
+    val healthy = accounts.count { it.healthy }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item { Spacer(Modifier.height(12.dp)) }
+        item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
-            Text("Mera Storage", fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Text(
-                when {
-                    loading -> "Account dekh raha hu…"
-                    accounts.isEmpty() -> "Abhi koi Drive account nahi juda"
-                    unionName != null -> "${accounts.size} account • ek storage taiyaar"
-                    else -> "${accounts.size} account jude hain • ek storage banana baki hai"
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column {
+                GradientHeading("Unified\n", "Cloud Storage", 40)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "${accounts.size} Google accounts · One storage\nNo storage on your phone.",
+                    color = p.sub, fontSize = 15.sp, lineHeight = 21.sp,
+                )
+                if (loading) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Account dekh raha hu…", color = p.accent, fontSize = 13.sp)
+                }
+            }
         }
         item {
-            Card(
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            GlassCard(Modifier.fillMaxWidth(), radius = 30.dp) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StorageRing(accounts, total, used, free, onAccounts)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        accounts.take(8).forEachIndexed { i, a ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier.size(10.dp).clip(CircleShape)
-                                        .background(segmentColors[i % segmentColors.size]),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(a.name, fontSize = 12.sp, maxLines = 1)
-                            }
+                    StorageRing(total = total, used = used, free = free, onTap = onAccounts)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SabIconView(SabIcon.Layers, p.sub, size = 19.dp)
+                            Spacer(Modifier.width(7.dp))
+                            Text("Total Storage", color = p.sub, fontSize = 13.5.sp)
                         }
-                        if (accounts.size > 8) {
-                            Text("Baaki ${accounts.size - 8}", fontSize = 12.sp)
+                        val (num, unit) = gbParts(total)
+                        Text(
+                            "$num $unit", color = p.text, fontSize = 27.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LegendRow(Color(0xFF9D7BFF), "Used", formatBytes(used))
+                        Spacer(Modifier.height(6.dp))
+                        LegendRow(p.track, "Free", formatBytes(free))
+                        Spacer(Modifier.height(12.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(p.rim))
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            Modifier.fillMaxWidth().pressScale(onAccounts),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DriveMark(size = 21.dp)
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                "${accounts.size} Accounts", color = p.text,
+                                fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SabIconView(SabIcon.ChevronRight, p.sub, size = 17.dp)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            Modifier.fillMaxWidth().pressScale(onAccounts),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier.size(21.dp).clip(CircleShape).background(p.green),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SabIconView(SabIcon.Check, Color.White, size = 13.dp)
+                            }
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                "$healthy Healthy", color = p.text,
+                                fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SabIconView(SabIcon.ChevronRight, p.sub, size = 17.dp)
                         }
                     }
                 }
             }
         }
         if (message != null) {
-            item { Text(message, color = MaterialTheme.colorScheme.primary) }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onFiles, modifier = Modifier.weight(1f)) { Text("Files kholo") }
-                OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f)) {
-                    Text("Refresh")
+            item {
+                GlassCard(Modifier.fillMaxWidth(), radius = 20.dp) {
+                    Text(message, color = p.accent, fontSize = 13.5.sp,
+                        modifier = Modifier.padding(16.dp))
                 }
             }
         }
         if (unionName == null && accounts.size >= 2) {
             item {
-                Button(onClick = onBuildUnion, modifier = Modifier.fillMaxWidth()) {
-                    Text("Ek Storage Banao — saare account jodo")
-                }
+                GradientButton(
+                    "Ek Storage Banao — saare account jodo",
+                    Modifier.fillMaxWidth(),
+                    icon = SabIcon.Layers,
+                    onClick = onBuildUnion,
+                )
             }
         }
         item {
-            Text("Categories", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Photos", "Videos", "Docs", "Badi Files").forEach { label ->
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.weight(1f).clickable { onFiles() },
-                    ) {
-                        Text(label, modifier = Modifier.padding(14.dp), fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                ActionTile(SabIcon.Upload, "Upload", filled = true, Modifier.weight(1f), onUpload)
+                ActionTile(SabIcon.Folder, "Files", filled = false, Modifier.weight(1f), onFiles)
+                ActionTile(SabIcon.Refresh, "Backup", filled = false, Modifier.weight(1f), onBackup)
+                ActionTile(SabIcon.AddPerson, "Add Account", filled = false, Modifier.weight(1f), onAddAccount)
+            }
+        }
+        item {
+            SearchPill("Search all files, folders and accounts...", onFiles)
+        }
+        item {
+            // Real counts from the union root listing; "—" until data exists.
+            val hasData = unionName != null
+            fun count(pred: (RcloneRpc.RemoteFile) -> Boolean): String =
+                if (hasData) rootFiles.count { !it.isDir && pred(it) }.toString() else "—"
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                CategoryCard(
+                    SabIcon.Image, "Photos",
+                    count { isPhoto(it) }, p.blue, Modifier.weight(1f), onFiles,
+                )
+                CategoryCard(
+                    SabIcon.Play, "Videos",
+                    count { isVideo(it) }, p.pink, Modifier.weight(1f), onFiles,
+                )
+                CategoryCard(
+                    SabIcon.Doc, "Docs",
+                    count { isDoc(it) }, Color(0xFF9D7BFF), Modifier.weight(1f), onFiles,
+                )
+                CategoryCard(
+                    SabIcon.Folder, "Large Files",
+                    count { it.size >= 100_000_000L }, p.orange, Modifier.weight(1f), onFiles,
+                )
+            }
+        }
+        item {
+            GlassCard(Modifier.fillMaxWidth(), radius = 24.dp) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SabIconView(SabIcon.Rocket, p.text, size = 27.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (accounts.isEmpty()) {
+                            "Connect accounts to\nsee forecast"
+                        } else {
+                            "Forecast ke liye kuch\ndin ka history chahiye"
+                        },
+                        color = p.sub, fontSize = 13.5.sp, lineHeight = 18.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(Modifier.width(1.dp).height(38.dp).background(p.rim))
+                    Spacer(Modifier.width(14.dp))
+                    SabIconView(SabIcon.CloudUpload, p.text, size = 27.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            if (unionName != null) "Backup ready" else "No backup yet",
+                            color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        )
+                        Text("backed up today: —", color = p.sub, fontSize = 12.5.sp)
                     }
                 }
             }
-            Text(
-                "Category search agle update me index ke saath tez hoga.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
 @Composable
-private fun StorageRing(
-    accounts: List<AccountInfo>,
-    total: Long,
-    used: Long,
-    free: Long,
-    onTap: () -> Unit,
-) {
-    val progress by animateFloatAsState(
-        targetValue = if (total > 0) used.toFloat() / total.toFloat() else 0f,
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = 120f),
-        label = "ring",
+private fun LegendRow(color: Color, label: String, value: String) {
+    val p = sabPalette()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(13.dp).clip(RoundedCornerShape(4.dp)).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = p.sub, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+        Text(value, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun StorageRing(total: Long, used: Long, free: Long, onTap: () -> Unit) {
+    val p = sabPalette()
+    val fraction = if (total > 0) (used.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+    val animated by animateFloatAsState(
+        fraction, spring(dampingRatio = 0.85f, stiffness = 90f), label = "ring",
+    )
+    val freeGb by animateFloatAsState(
+        free / 1_000_000_000f, spring(dampingRatio = 0.9f, stiffness = 90f), label = "countup",
     )
     Box(
-        modifier = Modifier.size(230.dp).clickable { onTap() },
+        Modifier.size(162.dp).pressScale(onTap),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = 26.dp.toPx()
-            val inset = stroke / 2 + 4.dp.toPx()
+            val stroke = 17.dp.toPx()
+            val inset = stroke / 2 + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             val topLeft = Offset(inset, inset)
             drawArc(
-                color = Color.Gray.copy(alpha = 0.18f), startAngle = -90f, sweepAngle = 360f,
-                useCenter = false, topLeft = topLeft, size = arcSize,
+                color = p.track.copy(alpha = if (p.dark) 0.55f else 0.8f),
+                startAngle = -90f, sweepAngle = 360f, useCenter = false,
+                topLeft = topLeft, size = arcSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
-            // Big accounts coloured, rest grouped as one segment.
-            val sorted = accounts.sortedByDescending { it.usage?.used ?: 0 }
-            val segments = mutableListOf<Pair<String, Long>>()
-            sorted.take(8).forEach { segments.add(it.name to (it.usage?.used ?: 0)) }
-            val rest = sorted.drop(8).sumOf { it.usage?.used ?: 0 }
-            if (rest > 0) segments.add("Baaki" to rest)
-            var start = -90f
-            val denom = if (total > 0) total.toFloat() else 1f
-            val actual = if (total > 0) used.toFloat() / total.toFloat() else 0f
-            val scale = if (actual > 0f) progress / actual else 0f
-            segments.forEachIndexed { i, (_, segUsed) ->
-                val sweep = 360f * (segUsed.toFloat() / denom) * scale
-                if (sweep > 0.5f) {
-                    drawArc(
-                        color = segmentColors[i % segmentColors.size],
-                        startAngle = start, sweepAngle = sweep.coerceAtMost(360f),
-                        useCenter = false, topLeft = topLeft, size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Butt),
-                    )
-                }
-                start += sweep
+            if (animated > 0.003f) {
+                // Glow pass, then the gradient arc.
+                drawArc(
+                    color = Color(0xFF9D7BFF).copy(alpha = 0.35f),
+                    startAngle = -90f, sweepAngle = 360f * animated, useCenter = false,
+                    topLeft = topLeft, size = arcSize,
+                    style = Stroke(width = stroke + 14.dp.toPx(), cap = StrokeCap.Round),
+                )
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            Color(0xFF6EA8FF), Color(0xFF9D7BFF),
+                            Color(0xFFF07BD8), Color(0xFF6EA8FF),
+                        ),
+                    ),
+                    startAngle = -90f, sweepAngle = 360f * animated, useCenter = false,
+                    topLeft = topLeft, size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(formatBytes(free), fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Text("khali hai", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "${formatBytes(used)} / ${formatBytes(total)} bhara",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            SabIconView(SabIcon.Cloud, p.accent, size = 30.dp)
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (freeGb >= 100 || freeGb == 0f) String.format("%.0f", freeGb)
+                    else String.format("%.1f", freeGb),
+                    color = p.text, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("GB", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(bottom = 4.dp))
+            }
+            Text("Free", color = p.sub, fontSize = 14.sp)
         }
     }
 }
+
+@Composable
+private fun ActionTile(
+    icon: SabIcon, label: String, filled: Boolean, modifier: Modifier, onClick: () -> Unit,
+) {
+    val p = sabPalette()
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier.height(78.dp)
+            .then(
+                if (filled) {
+                    Modifier.clip(shape).background(p.gradient)
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
+                } else {
+                    Modifier.clip(shape).background(p.glass).border(1.dp, p.rim, shape)
+                },
+            )
+            .pressScale(onClick)
+            .padding(vertical = 12.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        SabIconView(icon, if (filled) Color.White else p.text, size = 25.dp)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label, color = if (filled) Color.White else p.text,
+            fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CategoryCard(
+    icon: SabIcon, label: String, count: String, color: Color,
+    modifier: Modifier, onClick: () -> Unit,
+) {
+    val p = sabPalette()
+    Box(
+        modifier.height(112.dp).clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(color.copy(alpha = if (p.dark) 0.20f else 0.16f), p.glass),
+                ),
+            )
+            .border(1.dp, p.rim, RoundedCornerShape(22.dp))
+            .pressScale(onClick),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val path = Path().apply {
+                moveTo(0f, size.height * 0.82f)
+                cubicTo(
+                    size.width * 0.3f, size.height * 0.62f,
+                    size.width * 0.55f, size.height * 0.98f,
+                    size.width, size.height * 0.72f,
+                )
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(
+                path,
+                Brush.horizontalGradient(
+                    listOf(color.copy(alpha = 0.55f), color.copy(alpha = 0.95f)),
+                ),
+            )
+        }
+        Column(Modifier.padding(12.dp)) {
+            SabIconView(icon, color, size = 26.dp)
+            Spacer(Modifier.height(8.dp))
+            Text(label, color = p.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(count, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+fun isPhoto(f: RcloneRpc.RemoteFile): Boolean =
+    f.mimeType.startsWith("image/") ||
+        f.name.lowercase().substringAfterLast('.', "") in
+        setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "bmp")
+
+fun isVideo(f: RcloneRpc.RemoteFile): Boolean =
+    f.mimeType.startsWith("video/") ||
+        f.name.lowercase().substringAfterLast('.', "") in
+        setOf("mp4", "mkv", "mov", "avi", "webm", "3gp")
+
+fun isDoc(f: RcloneRpc.RemoteFile): Boolean =
+    f.mimeType.startsWith("application/pdf") || f.mimeType.startsWith("text/") ||
+        f.name.lowercase().substringAfterLast('.', "") in
+        setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv")
 
 @Composable
 private fun AccountsTab(
@@ -450,331 +897,314 @@ private fun AccountsTab(
     loading: Boolean,
     onBuildUnion: () -> Unit,
     onRefresh: () -> Unit,
+    onAddAccount: () -> Unit,
+    onTopSearch: () -> Unit,
+    onBell: () -> Unit,
+    onAvatar: () -> Unit,
+    bellDot: Boolean,
 ) {
+    val p = sabPalette()
     val context = LocalContext.current
+    val total = accounts.sumOf { it.usage?.total ?: 0 }
+    val used = accounts.sumOf { it.usage?.used ?: 0 }
+    val free = accounts.sumOf { it.usage?.free ?: 0 }
+    val healthy = accounts.count { it.healthy }
+    val sick = accounts.filter { !it.healthy }
+    val (totalNum, totalUnit) = gbParts(total)
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item { Spacer(Modifier.height(12.dp)) }
+        item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
-            Text("Mere Accounts", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "${accounts.size} / 50 account • " +
-                    if (unionName != null) "ek storage: $unionName" else "ek storage abhi nahi bana",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (loading) item { CircularProgressIndicator() }
-        if (accounts.isEmpty() && !loading) {
-            item {
-                Text("Pehla Drive account jodo. Advanced screen me Add remote → Drive chuno, " +
-                    "apna Google login setup karo, Allow dabao.")
+            Column {
+                GradientHeading("My ", "Accounts", 38)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${accounts.size} Google Drive accounts · Smart upload routing",
+                    color = p.sub, fontSize = 14.5.sp,
+                )
+                if (loading) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Account dekh raha hu…", color = p.accent, fontSize = 13.sp)
+                }
             }
         }
-        items(accounts, key = { it.name }) { a ->
-            Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
+        item {
+            GlassCard(Modifier.fillMaxWidth(), radius = 28.dp) {
+                Column(Modifier.fillMaxWidth().padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "TOTAL STORAGE", color = p.sub, fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp,
+                            )
+                            Text(
+                                "$totalNum $totalUnit", color = p.text, fontSize = 40.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
                         Box(
-                            Modifier.size(12.dp).clip(CircleShape).background(
-                                if (a.healthy) Color(0xFF2E9E5B) else Color(0xFFD64545),
-                            ),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(a.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(
-                            if (a.healthy) formatBytes(a.usage?.free) + " khali" else "dikkat hai",
-                            fontSize = 13.sp,
-                        )
+                            Modifier.size(58.dp).clip(CircleShape)
+                                .background(p.accent.copy(alpha = if (p.dark) 0.20f else 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SabIconView(SabIcon.Layers, p.accent, size = 29.dp)
+                        }
                     }
-                    if (a.healthy && (a.usage?.total ?: 0) > 0) {
-                        Spacer(Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            progress = {
-                                ((a.usage?.used ?: 0).toFloat() /
-                                    (a.usage?.total ?: 1).toFloat()).coerceIn(0f, 1f)
-                            },
-                            modifier = Modifier.fillMaxWidth().height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                        )
-                        Text(
-                            "${formatBytes(a.usage?.used)} / ${formatBytes(a.usage?.total)}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text(formatBytes(used), color = p.text, fontSize = 19.sp,
+                                fontWeight = FontWeight.ExtraBold)
+                            Text("Used", color = p.sub, fontSize = 13.sp)
+                        }
+                        Box(Modifier.width(1.dp).height(42.dp).background(p.rim))
+                        Spacer(Modifier.width(18.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(formatBytes(free), color = p.text, fontSize = 19.sp,
+                                fontWeight = FontWeight.ExtraBold)
+                            Text("Available", color = p.sub, fontSize = 13.sp)
+                        }
                     }
-                    if (!a.healthy) {
-                        Text(
-                            "Ye account abhi jawab nahi de raha. Baaki pool chalega; " +
-                                "ise Advanced me check karo.",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.error,
-                        )
+                    Spacer(Modifier.height(14.dp))
+                    GradientBar(
+                        if (total > 0) used.toFloat() / total.toFloat() else 0f,
+                        Modifier.fillMaxWidth(), height = 9.dp,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(p.rim))
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        SabIconView(SabIcon.CheckCircle, p.green, size = 19.dp)
+                        Spacer(Modifier.width(7.dp))
+                        Text("$healthy Healthy", color = p.green, fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        SabIconView(SabIcon.Warning, p.amber, size = 19.dp)
+                        Spacer(Modifier.width(7.dp))
+                        Text("${sick.size} Need attention", color = p.amber, fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        if (sick.isNotEmpty()) {
+            item {
+                val first = sick.first()
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                        .background(p.amber.copy(alpha = if (p.dark) 0.16f else 0.14f))
+                        .border(1.dp, p.amber.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                        .padding(16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SabIconView(SabIcon.Warning, p.amber, size = 26.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "${first.name} needs sign-in", color = p.text,
+                                fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "Your files stay safe; uploads are paused.",
+                                color = p.sub, fontSize = 12.5.sp,
+                            )
+                        }
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50))
+                                .background(Color(0xFFFFC65C))
+                                .pressScale {
+                                    context.startActivity(
+                                        Intent(context, SettingsActivity::class.java),
+                                    )
+                                }
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                        ) {
+                            Text("Fix", color = Color(0xFF3A2A00), fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
         }
         item {
-            Button(
-                onClick = {
+            SectionTitle(
+                "Connected accounts",
+                trailing = "Manage all ${accounts.size}",
+                onTrailing = {
                     context.startActivity(Intent(context, SettingsActivity::class.java))
                 },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Account Jodo / Advanced") }
+            )
+        }
+        if (accounts.isEmpty() && !loading) {
+            item {
+                GlassCard(Modifier.fillMaxWidth(), radius = 24.dp) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(
+                            "Abhi koi account nahi juda", color = p.text,
+                            fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Pehla Google Drive account jodo — uski purani files bhi " +
+                                "ek storage me dikhengi.",
+                            color = p.sub, fontSize = 13.5.sp, lineHeight = 19.sp,
+                        )
+                    }
+                }
+            }
+        }
+        items(accounts.chunked(2), key = { row -> row.joinToString("-") { it.name } }) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEachIndexed { idx, account ->
+                    val number = accounts.indexOf(account) + 1
+                    AccountCard(account, number, Modifier.weight(1f), onRefresh)
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        item {
+            GradientButton(
+                "Add Account",
+                Modifier.fillMaxWidth(),
+                icon = SabIcon.Plus,
+                trailing = "${accounts.size} / $MAX_ACCOUNTS",
+                onClick = onAddAccount,
+            )
         }
         if (accounts.size >= 2) {
             item {
-                OutlinedButton(onClick = onBuildUnion, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (unionName == null) "Ek Storage Banao" else "Ek Storage dobara banao")
+                GlassCard(Modifier.fillMaxWidth(), radius = 50.dp, onClick = onBuildUnion) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 15.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (unionName == null) "Ek Storage Banao"
+                            else "Ek Storage dobara banao ($unionName)",
+                            color = p.text, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        )
+                    }
                 }
             }
         }
         item {
-            OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
-                Text("Refresh")
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Based on RSAF (GPL-3.0) · github.com/chenxiaolong/RSAF",
+                    color = p.sub, fontSize = 11.sp, modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "Refresh", color = p.accent, fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.pressScale(onRefresh).padding(6.dp),
+                )
             }
-        }
-        item {
-            Text(
-                "Based on RSAF (GPL-3.0) • github.com/chenxiaolong/RSAF",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
+private val accountColors = listOf(
+    Color(0xFF8B6FF0), Color(0xFF5B8DEF), Color(0xFFE8A33D), Color(0xFFE15A7A),
+    Color(0xFF2FBF9B), Color(0xFFDD76F4), Color(0xFF4CC3E8), Color(0xFFF07B4D),
+)
+
 @Composable
-private fun FilesTab(unionName: String?) {
+private fun AccountCard(
+    account: AccountInfo, number: Int, modifier: Modifier, onRefresh: () -> Unit,
+) {
+    val p = sabPalette()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var path by remember { mutableStateOf("") }
-    var files by remember { mutableStateOf<List<RcloneRpc.RemoteFile>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    var deleteTarget by remember { mutableStateOf<RcloneRpc.RemoteFile?>(null) }
-    var renameTarget by remember { mutableStateOf<RcloneRpc.RemoteFile?>(null) }
-    var reload by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(unionName, path, reload) {
-        if (unionName == null) return@LaunchedEffect
-        loading = true
-        error = null
-        try {
-            files = withContext(Dispatchers.IO) { RcloneRpc.listFiles(unionName, path) }
-        } catch (e: Exception) {
-            error = "Files nahi khuli: ${e.message}"
-            files = emptyList()
-        }
-        loading = false
+    var menu by remember { mutableStateOf(false) }
+    val usage = account.usage
+    val fraction = if (usage?.total != null && usage.total > 0) {
+        ((usage.used ?: 0).toFloat() / usage.total.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
     }
-
-    val uploadLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri == null || unionName == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val name = withContext(Dispatchers.IO) {
-                    var display = "file"
-                    context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0 && c.moveToFirst()) display = c.getString(idx) ?: display
-                    }
-                    val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                    val parentId = if (path.isEmpty()) "$unionName:" else "$unionName:$path"
-                    val parentUri = DocumentsContract.buildDocumentUri(
-                        BuildConfig.DOCUMENTS_AUTHORITY, parentId,
-                    )
-                    val created = DocumentsContract.createDocument(
-                        context.contentResolver, parentUri, mime, display,
-                    ) ?: throw IllegalStateException("File nahi bani")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        context.contentResolver.openOutputStream(created)?.use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                    display
-                }
-                journal(context, "upload", name, "done")
-                Toast.makeText(context, "Upload ho gaya: $name", Toast.LENGTH_LONG).show()
-                reload++
-            } catch (e: Exception) {
-                journal(context, "upload", uri.toString(), "failed")
-                Toast.makeText(context, "Upload fail: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Spacer(Modifier.height(12.dp))
-        Text("Saari Files", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        if (unionName == null) {
-            Text("Pehle Accounts me 2 Drive jod ke Ek Storage Banao, phir yahan saari files dikhengi.")
-            return@Column
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (path.isNotEmpty()) {
-                TextButton(onClick = {
-                    path = path.substringBeforeLast('/', "")
-                }) { Text("← Peeche") }
-            }
-            Text(
-                if (path.isEmpty()) "Ek Storage" else path,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton(onClick = { uploadLauncher.launch(arrayOf("*/*")) }) {
-                Text("+ Upload")
-            }
-        }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text("Is folder me dhundho") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        Spacer(Modifier.height(12.dp))
-        if (loading) CircularProgressIndicator()
-        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
-        val shown = files.filter { it.name.contains(query, ignoreCase = true) }
-        if (!loading && shown.isEmpty() && error == null) {
-            Text("Yahan kuch nahi hai. Upload karke pehli file daalo.")
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(shown, key = { it.path }) { file ->
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth().clickable {
-                        if (file.isDir) {
-                            path = file.path
-                        } else {
-                            try {
-                                val uri = DocumentsContract.buildDocumentUri(
-                                    BuildConfig.DOCUMENTS_AUTHORITY,
-                                    "$unionName:${file.path}",
-                                )
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(
-                                            uri,
-                                            file.mimeType.ifEmpty { "*/*" },
-                                        )
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    },
-                                )
-                            } catch (e: Exception) {
-                                Toast.makeText(
-                                    context, "File khul nahi payi: ${e.message}",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                        }
-                    },
+    val statusColor = if (account.healthy) p.green else p.red
+    GlassCard(modifier, radius = 24.dp) {
+        Column(Modifier.fillMaxWidth().padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(accountColors[(number - 1) % accountColors.size]),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text("$number", color = Color.White, fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        account.name, color = p.text, fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            if (account.healthy) "Healthy" else "Sign-in needed",
+                            color = statusColor, fontSize = 11.5.sp,
+                        )
+                    }
+                }
+                Box {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape).pressScale { menu = true },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Text(if (file.isDir) "F" else file.name.substringAfterLast('.', "?").take(3).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(file.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                            Text(
-                                if (file.isDir) "Folder" else formatBytes(file.size),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (!file.isDir) {
-                            TextButton(onClick = { renameTarget = file }) { Text("Naam") }
-                            TextButton(onClick = { deleteTarget = file }) { Text("Delete") }
-                        }
+                        SabIconView(SabIcon.MoreVert, p.sub, size = 18.dp)
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Refresh") },
+                            onClick = { menu = false; onRefresh() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Advanced settings") },
+                            onClick = {
+                                menu = false
+                                context.startActivity(
+                                    Intent(context, SettingsActivity::class.java),
+                                )
+                            },
+                        )
                     }
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
-        }
-    }
-
-    deleteTarget?.let { file ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Trash me bhejein?") },
-            text = {
+            Spacer(Modifier.height(13.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    "\"${file.name}\" Trash me jayegi, hamesha ke liye nahi udegi. " +
-                        "Agar ye file kai account me hai to saari copy Trash me jayengi.",
+                    "${formatBytes(usage?.used).removeSuffix(" GB")} / ${formatBytes(usage?.total)}",
+                    color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteTarget = null
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                RcloneRpc.deleteFile(unionName!!, file.path)
-                            }
-                            journal(context, "delete-trash", file.path, "done")
-                            Toast.makeText(context, "Trash me gaya", Toast.LENGTH_SHORT).show()
-                            reload++
-                        } catch (e: Exception) {
-                            Toast.makeText(
-                                context, "Delete fail: ${e.message}", Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    }
-                }) { Text("Trash me bhejo") }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("Ruko") }
-            },
-        )
-    }
-
-    renameTarget?.let { file ->
-        var newName by remember(file.path) { mutableStateOf(file.name) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            title = { Text("Naam badlo") },
-            text = {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    singleLine = true,
+                Text(
+                    "${formatBytes(usage?.free)} free", color = p.sub, fontSize = 11.5.sp,
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val target = newName.trim()
-                    renameTarget = null
-                    if (target.isEmpty() || target == file.name) return@TextButton
-                    scope.launch {
-                        try {
-                            val parent = file.path.substringBeforeLast('/', "")
-                            val dest = if (parent.isEmpty()) target else "$parent/$target"
-                            withContext(Dispatchers.IO) {
-                                RcloneRpc.renameFile(unionName!!, file.path, dest)
-                            }
-                            journal(context, "rename", file.path, "done")
-                            reload++
-                        } catch (e: Exception) {
-                            Toast.makeText(
-                                context, "Naam nahi badla: ${e.message}", Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    }
-                }) { Text("Badlo") }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text("Ruko") }
-            },
-        )
+            }
+            Spacer(Modifier.height(8.dp))
+            if (account.healthy) {
+                GradientBar(fraction, Modifier.fillMaxWidth(), height = 6.dp)
+            } else {
+                Box(
+                    Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50))
+                        .background(p.track),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(fraction.coerceAtLeast(0.04f)).height(6.dp)
+                            .clip(RoundedCornerShape(50)).background(p.red),
+                    )
+                }
+            }
+        }
     }
 }
