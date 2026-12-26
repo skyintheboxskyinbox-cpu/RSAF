@@ -516,7 +516,7 @@ fun AddAccountScreen(
                     )
                     Spacer(Modifier.height(9.dp))
                     Text(
-                        "Bring your files together.", color = p.text, fontSize = 20.sp, maxLines = 1,
+                        "Bring your files together.", color = p.text, fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
                     Spacer(Modifier.height(7.dp))
@@ -552,7 +552,7 @@ fun AddAccountScreen(
                             )
                             Text(
                                 "Continue with Google", color = Color.White,
-                                fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                                 modifier = Modifier.weight(1f),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             )

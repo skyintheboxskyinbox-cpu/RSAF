@@ -366,7 +366,7 @@ fun FilesTab(
             }
         }
         // Floating Upload pill above the dock, right side (as in the image).
-        Box(
+        if (unionName != null) Box(
             Modifier.align(Alignment.BottomEnd).padding(bottom = 6.dp)
                 .shadow(18.dp, RoundedCornerShape(50), clip = false)
                 .clip(RoundedCornerShape(50))

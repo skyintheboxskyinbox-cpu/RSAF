@@ -78,7 +78,7 @@ fun GlassCard(
     val p = sabPalette()
     val shape = RoundedCornerShape(radius)
     var m = modifier
-        .shadow(if (p.dark) 14.dp else 10.dp, shape, clip = false)
+        .shadow(if (p.dark) 14.dp else 5.dp, shape, clip = false)
         .clip(shape)
         .background(
             Brush.verticalGradient(
@@ -96,7 +96,7 @@ fun GlassCard(
             Modifier.fillMaxWidth().height(46.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = if (p.dark) 0.10f else 0.55f), Color.Transparent),
+                        listOf(Color.White.copy(alpha = if (p.dark) 0.10f else 0.22f), Color.Transparent),
                     ),
                 ),
         )
@@ -320,7 +320,7 @@ fun SearchPill(placeholder: String, onClick: () -> Unit) {
     ) {
         SabIconView(SabIcon.Search, p.sub, size = 20.dp)
         Spacer(Modifier.width(10.dp))
-        Text(placeholder, color = p.sub, fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
+        Text(placeholder, color = p.sub, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
         Box(
             Modifier.size(34.dp).clip(CircleShape)
                 .background(p.accent.copy(alpha = if (p.dark) 0.22f else 0.14f)),

@@ -657,10 +657,10 @@ private fun HomeTab(
                             Modifier.fillMaxWidth().pressScale(onAccounts),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            DriveMark(size = 21.dp)
+                            DriveMark(size = 19.dp)
                             Spacer(Modifier.width(9.dp))
                             Text(
-                                "${accounts.size} Accounts", color = p.text,
+                                "${accounts.size} Accounts", color = p.text, maxLines = 1,
                                 fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f), maxLines = 1,
                             )
