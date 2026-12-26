@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class FileFilter(val label: String) {
-    All("All"), Photos("Photos"), Videos("Videos"), Docs("Docs"), Large("Large"),
+    All("All"), Photos("Photos"), Videos("Videos"), Docs("Docs"), Audio("Audio"), Large("Large"),
 }
 
 private fun fileIcon(file: RcloneRpc.RemoteFile): Pair<SabIcon, Color> = when {
@@ -141,6 +141,7 @@ fun FilesTab(
             FileFilter.Photos -> !f.isDir && isPhoto(f)
             FileFilter.Videos -> !f.isDir && isVideo(f)
             FileFilter.Docs -> !f.isDir && isDoc(f)
+            FileFilter.Audio -> !f.isDir && isAudio(f)
             FileFilter.Large -> !f.isDir && f.size >= 100_000_000L
         }
         matchesQuery && matchesFilter
@@ -208,7 +209,7 @@ fun FilesTab(
                         },
                     )
                 } else {
-                    SearchPill("Search files, folders, accounts...") { searching = true }
+                    SearchPill("Search every file, in every account...") { onTopSearch() }
                 }
             }
             item {
@@ -322,7 +323,8 @@ fun FilesTab(
                         )
                     }
                 }
-                itemsIndexed(shown, key = { i, f -> "$i-${f.path}" }) { _, file ->
+                itemsIndexed(shown, key = { i, f -> "$i-${f.path}" }) { i, file ->
+                    Box(Modifier.appearIn(i)) {
                     FileRow(
                         file = file,
                         badge = unionName,
@@ -330,6 +332,7 @@ fun FilesTab(
                         onRename = { renameTarget = file },
                         onDelete = { deleteTarget = file },
                     )
+                    }
                 }
                 item {
                     Text(
@@ -528,6 +531,7 @@ private fun FileRow(
 
 @Composable
 fun PreviewScreen(
+    shareAccount: String? = null,
     file: RcloneRpc.RemoteFile,
     unionName: String,
     onBack: () -> Unit,
@@ -538,6 +542,8 @@ fun PreviewScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showRename by remember { mutableStateOf(false) }
+    var showShareTimer by remember { mutableStateOf(false) }
+    var shareRecordsState by remember { mutableStateOf(shareRecords(context)) }
     var showDelete by remember { mutableStateOf(false) }
     val docUri = remember(file.path) {
         DocumentsContract.buildDocumentUri(
@@ -741,8 +747,8 @@ fun PreviewScreen(
                         PreviewAction(SabIcon.Download, "Download", p.accent, Modifier.weight(1f)) {
                             openExternal()
                         }
-                        PreviewAction(SabIcon.Share, "Share", p.accent, Modifier.weight(1f)) {
-                            share()
+                        PreviewAction(SabIcon.Share, "Share link", p.accent, Modifier.weight(1f)) {
+                            showShareTimer = true
                         }
                         PreviewAction(SabIcon.Edit, "Rename", p.accent, Modifier.weight(1f)) {
                             showRename = true
@@ -772,6 +778,49 @@ fun PreviewScreen(
                                 )
                             }
                             SabIconView(SabIcon.CheckCircle, p.green, size = 23.dp)
+                        }
+                    }
+                    val myShares = shareRecordsState.filter { it.path == file.path }
+                    if (myShares.isNotEmpty()) {
+                        Spacer(Modifier.height(16.dp))
+                        myShares.forEach { record ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SabIconView(SabIcon.Clock, p.accent, size = 20.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Share link · " +
+                                            shareCountdown(
+                                                record, System.currentTimeMillis(),
+                                            ),
+                                        color = p.text, fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        record.url, color = p.sub, fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    "Copy", color = p.accent, fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.pressScale {
+                                        val clipboard = context.getSystemService(
+                                            android.content.ClipboardManager::class.java,
+                                        )
+                                        clipboard?.setPrimaryClip(
+                                            android.content.ClipData.newPlainText(
+                                                "SabDrive link", record.url,
+                                            ),
+                                        )
+                                        Toast.makeText(
+                                            context, "Link copied", Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }.padding(6.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
                         }
                     }
                     Spacer(Modifier.height(16.dp))
@@ -864,6 +913,126 @@ fun PreviewScreen(
         )
     }
 }
+
+    if (showShareTimer) {
+        var timerHours by remember { mutableStateOf(24L) }
+        var creating by remember { mutableStateOf(false) }
+        var createdUrl by remember { mutableStateOf<String?>(null) }
+        var createError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!creating) showShareTimer = false },
+            containerColor = p.glassStrong,
+            title = { Text("Share link with timer", color = p.text, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(
+                        "Anyone with the link can open this file — no sign-in needed. " +
+                            "Pick how long the link should stay open.",
+                        color = p.sub, fontSize = 13.5.sp, lineHeight = 19.sp,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1L to "1 hour", 24L to "1 day", 168L to "7 days", 0L to "No timer")
+                            .forEach { (hours, label) ->
+                                val selected = timerHours == hours
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (selected) p.accent.copy(alpha = 0.35f)
+                                            else p.glass,
+                                        )
+                                        .border(1.dp, p.rim, RoundedCornerShape(50))
+                                        .pressScale { timerHours = hours }
+                                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                                ) {
+                                    Text(
+                                        label, color = p.text, fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Honest note: the timer is kept by SabDrive on this phone. " +
+                            "Google links have no built-in expiry, so when the timer " +
+                            "finishes the app marks the link closed and reminds you — " +
+                            "fully switching it off needs one tap in Drive until the " +
+                            "revoke step is built. A downloaded copy can never be taken back.",
+                        color = p.amber, fontSize = 12.sp, lineHeight = 17.sp,
+                    )
+                    if (shareAccount == null) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Waiting for the account scan to find which account " +
+                                "holds this file — try again in a moment.",
+                            color = p.sub, fontSize = 12.5.sp,
+                        )
+                    }
+                    if (createError != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(createError!!, color = p.red, fontSize = 13.sp)
+                    }
+                    if (createdUrl != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            createdUrl!!, color = p.accent, fontSize = 12.5.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (createdUrl == null) {
+                    TextButton(
+                        enabled = !creating && shareAccount != null,
+                        onClick = {
+                            creating = true
+                            createError = null
+                            scope.launch {
+                                try {
+                                    val url = withContext(Dispatchers.IO) {
+                                        RcloneRpc.publicLink(shareAccount!!, file.path)
+                                    }
+                                    val now = System.currentTimeMillis()
+                                    val record = ShareRecord(
+                                        path = file.path, name = file.name,
+                                        account = shareAccount, url = url,
+                                        createdAt = now,
+                                        expiresAt = shareExpiry(now, timerHours),
+                                    )
+                                    val updated = listOf(record) + shareRecordsState
+                                    saveShareRecords(context, updated)
+                                    shareRecordsState = updated
+                                    journal(context, "share-link", file.path, "done")
+                                    createdUrl = url
+                                } catch (e: Exception) {
+                                    createError = "Could not create link: ${e.message}"
+                                }
+                                creating = false
+                            }
+                        },
+                    ) { Text(if (creating) "Creating…" else "Create link") }
+                } else {
+                    TextButton(onClick = {
+                        val clipboard = context.getSystemService(
+                            android.content.ClipboardManager::class.java,
+                        )
+                        clipboard?.setPrimaryClip(
+                            android.content.ClipData.newPlainText(
+                                "SabDrive link", createdUrl,
+                            ),
+                        )
+                        Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                        showShareTimer = false
+                    }) { Text("Copy link") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShareTimer = false }) { Text("Close") }
+            },
+        )
+    }
 
 @Composable
 private fun PreviewAction(

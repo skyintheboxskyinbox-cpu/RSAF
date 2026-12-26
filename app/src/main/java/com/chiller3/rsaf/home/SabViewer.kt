@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  * SabDrive in-app gallery + viewers. Clean phone-gallery style: 3-column
- * grid, date groups (Aaj/Kal/date), swipe + pinch zoom, video duration
+ * grid, date groups (Today/Yesterday/date), swipe + pinch zoom, video duration
  * badge + direct play. Platform players (MediaPlayer/PdfRenderer) stream
  * through the RSAF SAF provider fd — no full download first, no new libs
  * (Coil/Media3 would need verification-metadata regeneration; see status).
@@ -227,10 +227,39 @@ fun GalleryScreen(
         if (sorted.isEmpty()) {
             SabEmptyState(
                 icon = SabIcon.Image,
-                title = "Gallery is empty",
-                description = "Uploaded photos and videos will appear here " +
-                    "like a gallery — tap one and it opens directly.",
+                title = "$title is empty",
+                description = when (title) {
+                    "Docs" -> "PDFs and documents from every account will appear here — tap one and it opens directly."
+                    "Audio" -> "Songs and audio files from every account will appear here — tap one and it plays directly."
+                    "Large Files" -> "Files over 100 MB from every account will appear here, biggest first."
+                    else -> "Uploaded photos and videos will appear here " +
+                        "like a gallery — tap one and it opens directly."
+                },
             )
+        } else if (title == "Docs" || title == "Audio" || title == "Large Files") {
+            val rows = if (title == "Large Files") {
+                sorted.sortedByDescending { it.size }
+            } else {
+                sorted
+            }
+            androidx.compose.foundation.lazy.LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(11.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                androidx.compose.foundation.lazy.itemsIndexed(
+                    rows, key = { i, f -> "$i-${f.path}" },
+                ) { i, file ->
+                    Box(Modifier.appearIn(i)) {
+                        IndexFileRow(
+                            IndexFile(
+                                file.path, file.name, file.size,
+                                file.mimeType, file.modTime, emptyList(),
+                            ),
+                        ) { onOpen(file, rows) }
+                    }
+                }
+            }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
@@ -248,7 +277,9 @@ fun GalleryScreen(
                         )
                     }
                     items(itemsInGroup, key = { it.path }) { file ->
-                        GalleryCell(file, unionName!!) { onOpen(file, sorted) }
+                        Box(Modifier.appearIn(itemsInGroup.indexOf(file))) {
+                            GalleryCell(file, unionName!!) { onOpen(file, sorted) }
+                        }
                     }
                 }
             }
@@ -466,10 +497,17 @@ private fun VideoPlayerScreen(
     var duration by remember { mutableLongStateOf(0L) }
     var error by remember { mutableStateOf<String?>(null) }
     var landscape by remember { mutableStateOf(false) }
+    var resumeAt by remember { mutableLongStateOf(resumePosition(context, file.path)) }
     val player = remember { MediaPlayer() }
 
     DisposableEffect(Unit) {
         onDispose {
+            runCatching {
+                saveResumePosition(
+                    context, file.path,
+                    player.currentPosition.toLong(), player.duration.toLong(),
+                )
+            }
             runCatching { player.stop() }
             player.release()
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -487,14 +525,47 @@ private fun VideoPlayerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(playing) {
+        var ticks = 0
         while (playing) {
             position = runCatching { player.currentPosition.toLong() }.getOrDefault(position)
+            ticks++
+            if (ticks % 10 == 0) {
+                saveResumePosition(context, file.path, position, duration)
+            }
             delay(500)
         }
     }
 
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         ViewerTopBar(file.name, onBack)
+        if (resumeAt > 5_000) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(50)).background(p.glass)
+                        .border(1.dp, p.rim, RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        "Resumed from ${formatDuration(resumeAt)}",
+                        color = p.accent, fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Start from beginning",
+                    color = p.sub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.pressScale {
+                        resumeAt = 0
+                        saveResumePosition(context, file.path, 0, duration)
+                        runCatching { player.seekTo(0); position = 0 }
+                    }.padding(6.dp),
+                )
+            }
+        }
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(20.dp)).background(Color.Black),
@@ -513,6 +584,10 @@ private fun VideoPlayerScreen(
                                     player.setSurface(holder.surface)
                                     player.setOnPreparedListener { mp ->
                                         duration = mp.duration.toLong()
+                                        if (resumeAt > 5_000 && resumeAt < duration - 5_000) {
+                                            mp.seekTo(resumeAt.toInt())
+                                            position = resumeAt
+                                        }
                                         mp.start()
                                         playing = true
                                     }
@@ -657,6 +732,7 @@ private fun AudioPlayerScreen(
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var error by remember { mutableStateOf<String?>(null) }
+    val resumeAt = remember { resumePosition(context, file.path) }
     val player = remember { MediaPlayer() }
 
     DisposableEffect(Unit) {
@@ -664,6 +740,10 @@ private fun AudioPlayerScreen(
             player.setDataSource(context, docUriFor(unionName, file))
             player.setOnPreparedListener { mp ->
                 duration = mp.duration.toLong()
+                if (resumeAt > 5_000 && resumeAt < duration - 5_000) {
+                    mp.seekTo(resumeAt.toInt())
+                    position = resumeAt
+                }
                 mp.start()
                 playing = true
             }
@@ -678,6 +758,12 @@ private fun AudioPlayerScreen(
             error = "Could not open audio: ${e.message}"
         }
         onDispose {
+            runCatching {
+                saveResumePosition(
+                    context, file.path,
+                    player.currentPosition.toLong(), player.duration.toLong(),
+                )
+            }
             runCatching { player.stop() }
             player.release()
         }

@@ -15,6 +15,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -104,7 +113,7 @@ data class AccountInfo(
     val error: String?,
 )
 
-enum class SubScreen { None, Trash, AddAccount, Backup, Preview, Gallery, Viewer }
+enum class SubScreen { None, Trash, AddAccount, Backup, Preview, Gallery, Viewer, Search, Cleanup, Memories }
 
 class Flag {
     @Volatile var value: Boolean = false
@@ -231,11 +240,26 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                 "add" -> SubScreen.AddAccount
                 "backup" -> SubScreen.Backup
                 "gallery" -> SubScreen.Gallery
+                "search" -> SubScreen.Search
+                "cleanup" -> SubScreen.Cleanup
+                "memories" -> SubScreen.Memories
+                "preview" -> SubScreen.Preview
                 else -> SubScreen.None
             },
         )
     }
-    var previewFile by remember { mutableStateOf<RcloneRpc.RemoteFile?>(null) }
+    var previewFile by remember {
+        mutableStateOf<RcloneRpc.RemoteFile?>(
+            if (initialScreen == "preview") {
+                RcloneRpc.RemoteFile(
+                    "Sample-photo.jpg", "Sample-photo.jpg", 4_200_000,
+                    "image/jpeg", "", false,
+                )
+            } else {
+                null
+            },
+        )
+    }
     var viewerFile by remember { mutableStateOf<RcloneRpc.RemoteFile?>(null) }
     var viewerSiblings by remember { mutableStateOf<List<RcloneRpc.RemoteFile>>(emptyList()) }
     var galleryTitle by remember { mutableStateOf("Gallery") }
@@ -248,6 +272,10 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
     var reload by remember { mutableIntStateOf(0) }
     var filesReload by remember { mutableIntStateOf(0) }
     var showBell by remember { mutableStateOf(false) }
+    var indexFiles by remember { mutableStateOf<List<IndexFile>>(emptyList()) }
+    var indexScanning by remember { mutableStateOf(false) }
+    var indexProgress by remember { mutableStateOf<String?>(null) }
+    var indexReload by remember { mutableIntStateOf(0) }
 
     // Upload sheet state (real picked file + real byte progress).
     var uploadVisible by remember { mutableStateOf(false) }
@@ -292,10 +320,36 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
         loading = false
     }
 
+    // Local index: cached results first (instant), then a progressive
+    // per-account scan refreshes search/categories/cleanup/memories.
+    LaunchedEffect(accounts, indexReload) {
+        val (cached, scannedAt) = withContext(Dispatchers.IO) { loadIndexCache(context) }
+        if (cached.isNotEmpty() && indexFiles.isEmpty()) indexFiles = cached
+        val healthy = accounts.filter { it.healthy }.map { it.name }
+        val stale = System.currentTimeMillis() - scannedAt > 6 * 3_600_000L
+        if (healthy.isEmpty() || (!stale && cached.isNotEmpty() && indexReload == 0)) {
+            return@LaunchedEffect
+        }
+        indexScanning = true
+        val perAccount = mutableMapOf<String, List<RcloneRpc.RemoteFile>>()
+        healthy.forEachIndexed { i, account ->
+            indexProgress = "Scanning $account (${i + 1} of ${healthy.size})…"
+            val files = withContext(Dispatchers.IO) {
+                runCatching { RcloneRpc.listFilesRecursive(account) }
+                    .getOrDefault(emptyList())
+            }
+            perAccount[account] = files.take(20_000)
+            indexFiles = mergeIndex(perAccount)
+        }
+        withContext(Dispatchers.IO) { saveIndexCache(context, indexFiles) }
+        indexProgress = null
+        indexScanning = false
+    }
+
     fun buildUnion() {
         val members = accounts.filter { it.healthy }.map { it.name }
-        if (members.size < 2) {
-            message = "Connect at least 2 Drive accounts first"
+        if (members.isEmpty()) {
+            message = "Connect one Google Drive account first — one is enough to start"
             return
         }
         scope.launch {
@@ -388,7 +442,8 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
     }
 
     val dockTab = when (sub) {
-        SubScreen.Trash, SubScreen.Preview, SubScreen.Gallery, SubScreen.Viewer -> 1
+        SubScreen.Trash, SubScreen.Preview, SubScreen.Gallery, SubScreen.Viewer,
+            SubScreen.Search, SubScreen.Cleanup, SubScreen.Memories -> 1
         SubScreen.AddAccount -> 2
         SubScreen.Backup -> 0
         SubScreen.None -> tab
@@ -403,17 +458,32 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 104.dp),
                 ) {
-                    AnimatedContent(targetState = sub to tab, label = "screen") { (currentSub, currentTab) ->
+                    AnimatedContent(
+                        targetState = sub to tab,
+                        label = "screen",
+                        transitionSpec = {
+                            (fadeIn(tween(220)) +
+                                slideInHorizontally(
+                                    spring(dampingRatio = 0.85f, stiffness = 300f),
+                                ) { it / 14 } +
+                                scaleIn(
+                                    spring(dampingRatio = 0.85f, stiffness = 300f),
+                                    initialScale = 0.985f,
+                                )) togetherWith
+                                (fadeOut(tween(140)) +
+                                    slideOutHorizontally(tween(180)) { -it / 18 })
+                        },
+                    ) { (currentSub, currentTab) ->
                         when (currentSub) {
                             SubScreen.Trash -> TrashScreen(
-                                onTopSearch = { sub = SubScreen.None; tab = 1 },
+                                onTopSearch = { sub = SubScreen.Search },
                                 onBell = { showBell = true },
                                 onAvatar = onToggleTheme,
                                 bellDot = sick.isNotEmpty(),
                             )
                             SubScreen.AddAccount -> AddAccountScreen(
                                 accountCount = accounts.size,
-                                onTopSearch = { sub = SubScreen.None; tab = 1 },
+                                onTopSearch = { sub = SubScreen.Search },
                                 onBell = { showBell = true },
                                 onAvatar = onToggleTheme,
                                 bellDot = sick.isNotEmpty(),
@@ -421,17 +491,20 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                             SubScreen.Backup -> BackupScreen(
                                 rootFiles = rootFiles,
                                 hasUnion = unionName != null,
-                                onTopSearch = { sub = SubScreen.None; tab = 1 },
+                                onTopSearch = { sub = SubScreen.Search },
                                 onBell = { showBell = true },
                                 onAvatar = onToggleTheme,
                                 bellDot = sick.isNotEmpty(),
                             )
                             SubScreen.Preview -> {
                                 val file = previewFile
-                                if (file != null && unionName != null) {
+                                if (file != null && (unionName != null || initialScreen == "preview")) {
                                     PreviewScreen(
+                                        shareAccount = indexFiles.firstOrNull {
+                                            it.path == file.path
+                                        }?.accounts?.firstOrNull(),
                                         file = file,
-                                        unionName = unionName!!,
+                                        unionName = unionName ?: UNION_NAME,
                                         onBack = { sub = SubScreen.None },
                                         onChanged = { filesReload++; sub = SubScreen.None },
                                         onOpenViewer = { f ->
@@ -447,9 +520,22 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                             }
                             SubScreen.Gallery -> GalleryScreen(
                                 title = galleryTitle,
-                                media = rootFiles.filter {
-                                    !it.isDir && (isPhoto(it) || isVideo(it))
-                                },
+                                media = indexFiles.filter { file ->
+                                    when (galleryTitle) {
+                                        "Photos" -> inCategory(file, SabCategory.Photos)
+                                        "Videos" -> inCategory(file, SabCategory.Videos)
+                                        "Docs" -> inCategory(file, SabCategory.Docs)
+                                        "Audio" -> inCategory(file, SabCategory.Audio)
+                                        "Large Files" -> inCategory(file, SabCategory.Large)
+                                        else -> inCategory(file, SabCategory.Photos) ||
+                                            inCategory(file, SabCategory.Videos)
+                                    }
+                                }.map { it.toRemoteFile() }
+                                    .ifEmpty {
+                                        rootFiles.filter {
+                                            !it.isDir && (isPhoto(it) || isVideo(it))
+                                        }
+                                    },
                                 unionName = unionName,
                                 onBack = { sub = SubScreen.None },
                                 onOpen = { file, siblings ->
@@ -458,7 +544,7 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                                     viewerSiblings = siblings
                                     sub = SubScreen.Viewer
                                 },
-                                onTopSearch = { sub = SubScreen.None; tab = 1 },
+                                onTopSearch = { sub = SubScreen.Search },
                                 onBell = { showBell = true },
                                 onAvatar = onToggleTheme,
                                 bellDot = sick.isNotEmpty(),
@@ -476,6 +562,52 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                                     LaunchedEffect(Unit) { sub = SubScreen.None }
                                 }
                             }
+                            SubScreen.Search -> SearchScreen(
+                                index = indexFiles,
+                                scanning = indexScanning,
+                                scanProgress = indexProgress,
+                                accountNames = accounts.map { it.name },
+                                hasAccounts = accounts.isNotEmpty(),
+                                onBack = { sub = SubScreen.None },
+                                onOpen = { file ->
+                                    previewFile = file.toRemoteFile()
+                                    sub = SubScreen.Preview
+                                },
+                                onTopSearch = { },
+                                onBell = { showBell = true },
+                                onAvatar = onToggleTheme,
+                                bellDot = sick.isNotEmpty(),
+                            )
+                            SubScreen.Cleanup -> CleanupScreen(
+                                index = indexFiles,
+                                unionName = unionName,
+                                scanning = indexScanning,
+                                onBack = { sub = SubScreen.None },
+                                onOpen = { file ->
+                                    previewFile = file.toRemoteFile()
+                                    sub = SubScreen.Preview
+                                },
+                                onChanged = { filesReload++; indexReload++ },
+                                onTopSearch = { sub = SubScreen.Search },
+                                onBell = { showBell = true },
+                                onAvatar = onToggleTheme,
+                                bellDot = sick.isNotEmpty(),
+                            )
+                            SubScreen.Memories -> MemoriesScreen(
+                                index = indexFiles,
+                                unionName = unionName,
+                                onBack = { sub = SubScreen.None },
+                                onOpen = { file, siblings ->
+                                    viewerReturn = SubScreen.Memories
+                                    viewerFile = file.toRemoteFile()
+                                    viewerSiblings = siblings.map { it.toRemoteFile() }
+                                    sub = SubScreen.Viewer
+                                },
+                                onTopSearch = { sub = SubScreen.Search },
+                                onBell = { showBell = true },
+                                onAvatar = onToggleTheme,
+                                bellDot = sick.isNotEmpty(),
+                            )
                             SubScreen.None -> when (currentTab) {
                                 0 -> HomeTab(
                                     accounts = accounts,
@@ -491,9 +623,14 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                                         galleryTitle = title
                                         sub = SubScreen.Gallery
                                     },
+                                    indexFiles = indexFiles,
+                                    indexScanning = indexScanning,
+                                    onSearch = { sub = SubScreen.Search },
+                                    onCleanup = { sub = SubScreen.Cleanup },
+                                    onMemories = { sub = SubScreen.Memories },
                                     onAddAccount = { sub = SubScreen.AddAccount },
                                     onBuildUnion = { buildUnion() },
-                                    onTopSearch = { tab = 1 },
+                                    onTopSearch = { sub = SubScreen.Search },
                                     onBell = { showBell = true },
                                     onAvatar = onToggleTheme,
                                     bellDot = sick.isNotEmpty(),
@@ -505,7 +642,7 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                                     onPreview = { previewFile = it; sub = SubScreen.Preview },
                                     onTrash = { sub = SubScreen.Trash },
                                     onAddAccount = { sub = SubScreen.AddAccount },
-                                    onTopSearch = { },
+                                    onTopSearch = { sub = SubScreen.Search },
                                     onBell = { showBell = true },
                                     onAvatar = onToggleTheme,
                                     bellDot = sick.isNotEmpty(),
@@ -517,7 +654,7 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                                     onBuildUnion = { buildUnion() },
                                     onRefresh = { reload++ },
                                     onAddAccount = { sub = SubScreen.AddAccount },
-                                    onTopSearch = { tab = 1 },
+                                    onTopSearch = { sub = SubScreen.Search },
                                     onBell = { showBell = true },
                                     onAvatar = onToggleTheme,
                                     bellDot = sick.isNotEmpty(),
@@ -596,6 +733,11 @@ private fun HomeTab(
     onUpload: () -> Unit,
     onBackup: () -> Unit,
     onGallery: (String) -> Unit,
+    indexFiles: List<IndexFile> = emptyList(),
+    indexScanning: Boolean = false,
+    onSearch: () -> Unit = onFiles,
+    onCleanup: () -> Unit = onFiles,
+    onMemories: () -> Unit = onFiles,
     onAddAccount: () -> Unit,
     onBuildUnion: () -> Unit,
     onTopSearch: () -> Unit,
@@ -624,7 +766,11 @@ private fun HomeTab(
                 GradientHeading("Unified\n", "Cloud Storage", if (compact) 28 else 35)
                 Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
                 Text(
-                    "${accounts.size} Google accounts · One storage\nNo storage on your phone.",
+                    when (accounts.size) {
+                        0 -> "Connect one account to start — add more anytime.\nNo storage on your phone."
+                        1 -> "1 Google account · One storage\nNo storage on your phone."
+                        else -> "${accounts.size} Google accounts · One storage\nNo storage on your phone."
+                    },
                     color = p.sub,
                     fontSize = if (compact) 13.5.sp else 15.sp,
                     lineHeight = if (compact) 18.sp else 21.sp,
@@ -713,10 +859,10 @@ private fun HomeTab(
                 }
             }
         }
-        if (unionName == null && accounts.size >= 2) {
+        if (unionName == null && accounts.isNotEmpty()) {
             item {
                 GradientButton(
-                    "Create One Storage — connect all accounts",
+                    if (accounts.size == 1) "Create One Storage" else "Create One Storage — connect all accounts",
                     Modifier.fillMaxWidth(),
                     icon = SabIcon.Layers,
                     onClick = onBuildUnion,
@@ -734,31 +880,84 @@ private fun HomeTab(
         item {
             SearchPill(
                 if (compact) "Search all files..." else "Search all files, folders and accounts...",
-                onFiles,
+                onSearch,
             )
         }
         item {
-            // Real counts from the union root listing; "—" until data exists.
-            val hasData = unionName != null
-            fun count(pred: (RcloneRpc.RemoteFile) -> Boolean): String =
-                if (hasData) rootFiles.count { !it.isDir && pred(it) }.toString() else "—"
-            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            // Real counts from the on-device index; "—" until a scan exists.
+            val hasData = indexFiles.isNotEmpty()
+            fun count(category: SabCategory): String =
+                if (hasData) {
+                    indexFiles.count { inCategory(it, category) }.toString()
+                } else if (indexScanning) {
+                    "…"
+                } else {
+                    "—"
+                }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
                 CategoryCard(
                     SabIcon.Image, "Photos",
-                    count { isPhoto(it) }, p.blue, Modifier.weight(1f),
+                    count(SabCategory.Photos), p.blue, Modifier.width(96.dp),
                 ) { onGallery("Photos") }
                 CategoryCard(
                     SabIcon.Play, "Videos",
-                    count { isVideo(it) }, p.pink, Modifier.weight(1f),
+                    count(SabCategory.Videos), p.pink, Modifier.width(96.dp),
                 ) { onGallery("Videos") }
                 CategoryCard(
                     SabIcon.Doc, "Docs",
-                    count { isDoc(it) }, Color(0xFF9D7BFF), Modifier.weight(1f), onFiles,
-                )
+                    count(SabCategory.Docs), Color(0xFF9D7BFF), Modifier.width(96.dp),
+                ) { onGallery("Docs") }
+                CategoryCard(
+                    SabIcon.Mic, "Audio",
+                    count(SabCategory.Audio), Color(0xFF2FBF9B), Modifier.width(96.dp),
+                ) { onGallery("Audio") }
                 CategoryCard(
                     SabIcon.Folder, "Large Files",
-                    count { it.size >= 100_000_000L }, p.orange, Modifier.weight(1f), onFiles,
-                )
+                    count(SabCategory.Large), p.orange, Modifier.width(96.dp),
+                ) { onGallery("Large Files") }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                GlassCard(Modifier.weight(1f).appearIn(1), radius = 24.dp, onClick = onMemories) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SabIconView(SabIcon.Calendar, p.pink, size = 27.dp)
+                        Spacer(Modifier.width(11.dp))
+                        Column {
+                            Text(
+                                "Memories", color = p.text, fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "On this day", color = p.sub, fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+                GlassCard(Modifier.weight(1f).appearIn(2), radius = 24.dp, onClick = onCleanup) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SabIconView(SabIcon.Shield, p.green, size = 27.dp)
+                        Spacer(Modifier.width(11.dp))
+                        Column {
+                            Text(
+                                "Cleanup", color = p.text, fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "Duplicates & large", color = p.sub, fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
             }
         }
         item {
@@ -1216,11 +1415,11 @@ private fun AccountsTab(
                 "Add Account",
                 Modifier.fillMaxWidth(),
                 icon = SabIcon.Plus,
-                trailing = "${accounts.size} / $MAX_ACCOUNTS",
+                trailing = if (accounts.size >= MAX_ACCOUNTS) "Limit reached" else "${accounts.size} connected",
                 onClick = onAddAccount,
             )
         }
-        if (accounts.size >= 2) {
+        if (accounts.isNotEmpty()) {
             item {
                 GlassCard(Modifier.fillMaxWidth(), radius = 50.dp, onClick = onBuildUnion) {
                     Box(

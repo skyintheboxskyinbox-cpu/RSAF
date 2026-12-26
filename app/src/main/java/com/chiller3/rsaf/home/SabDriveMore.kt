@@ -155,7 +155,7 @@ fun UploadSheet(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    if (size > 0) "${(fraction * 100).toInt()}%" else "…",
+                    if (size > 0) "${(animated * 100).toInt()}%" else "…",
                     color = p.accent, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
                 )
             }
@@ -474,7 +474,14 @@ fun AddAccountScreen(
                 GradientHeading("Add ", "Account", 34)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Connect another Google Drive securely",
+                    when {
+                        accountCount >= MAX_ACCOUNTS ->
+                            "$MAX_ACCOUNTS accounts connected — that is the limit"
+                        accountCount == 0 ->
+                            "Connect your first Google Drive securely — one is enough"
+                        else ->
+                            "Connect another Google Drive securely — add as many as you like, up to $MAX_ACCOUNTS"
+                    },
                     color = p.sub, fontSize = 14.5.sp,
                 )
             }
@@ -535,10 +542,12 @@ fun AddAccountScreen(
                                 RoundedCornerShape(50),
                             )
                             .pressScale {
-                                // Existing RSAF add-remote / OAuth flow.
-                                context.startActivity(
-                                    Intent(context, SettingsActivity::class.java),
-                                )
+                                if (accountCount < MAX_ACCOUNTS) {
+                                    // Existing RSAF add-remote / OAuth flow.
+                                    context.startActivity(
+                                        Intent(context, SettingsActivity::class.java),
+                                    )
+                                }
                             }
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                     ) {
@@ -551,7 +560,7 @@ fun AddAccountScreen(
                                 fontWeight = FontWeight.ExtraBold,
                             )
                             Text(
-                                "Continue with Google", color = Color.White,
+                                if (accountCount >= MAX_ACCOUNTS) "Account limit reached" else "Continue with Google", color = Color.White,
                                 fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                                 modifier = Modifier.weight(1f),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -590,21 +599,26 @@ fun AddAccountScreen(
         item {
             GlassCard(Modifier.fillMaxWidth(), radius = 22.dp) {
                 Column(Modifier.fillMaxWidth().padding(17.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(
-                            "Onboarding progress", color = p.text, fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            "$accountCount / $MAX_ACCOUNTS accounts",
-                            color = p.sub, fontSize = 13.sp,
-                        )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        SabIconView(SabIcon.CheckCircle, p.green, size = 21.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                when (accountCount) {
+                                    0 -> "No account connected yet"
+                                    1 -> "1 account connected"
+                                    else -> "$accountCount accounts connected"
+                                },
+                                color = p.text, fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "One account works fully. Add more only if you want " +
+                                    "more space — up to $MAX_ACCOUNTS in total.",
+                                color = p.sub, fontSize = 12.5.sp, lineHeight = 17.sp,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(11.dp))
-                    GradientBar(
-                        accountCount.toFloat() / MAX_ACCOUNTS.toFloat(),
-                        Modifier.fillMaxWidth(), height = 8.dp,
-                    )
                 }
             }
         }

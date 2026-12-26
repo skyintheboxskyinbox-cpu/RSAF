@@ -52,6 +52,10 @@ class ScreenshotTest {
                 "add" to "add",
                 "backup" to "backup",
                 "gallery" to "gallery",
+                "search" to "search",
+                "preview" to "preview",
+                "cleanup" to "cleanup",
+                "memories" to "memories",
             )
             for (theme in listOf("dark", "light")) {
                 for ((screen, label) in screens) {
@@ -105,6 +109,146 @@ class ScreenshotTest {
                 "readPermission=${info.readPermission}\n" +
                 "rootsCount=$roots\n" +
                 "package=${context.packageName}\n",
+        )
+    }
+
+    // Pure index/search/cleanup/memories/share-timer logic (SabIndex.kt).
+    @Test
+    fun indexLogicWorks() {
+        fun rf(path: String, size: Long, mime: String, mod: String) =
+            com.chiller3.rsaf.rclone.RcloneRpc.RemoteFile(
+                path, path.substringAfterLast('/'), size, mime, mod, false,
+            )
+        val today = java.time.LocalDate.now()
+        val index = com.chiller3.rsaf.home.mergeIndex(
+            mapOf(
+                "acct1" to listOf(
+                    rf("Photos/cat.jpg", 2_000_000, "image/jpeg", today.toString() + "T10:00:00Z"),
+                    rf("Movies/film.mp4", 800_000_000, "video/mp4", "2020-01-01T10:00:00Z"),
+                    rf("Docs/notes.pdf", 50_000, "application/pdf", today.toString() + "T09:00:00Z"),
+                ),
+                "acct2" to listOf(
+                    rf("Photos/cat.jpg", 2_000_000, "image/jpeg", today.toString() + "T10:00:00Z"),
+                    rf("Music/song.mp3", 5_000_000, "audio/mpeg", "2024-06-01T10:00:00Z"),
+                    rf("Backup/cat.jpg", 2_000_000, "image/jpeg", "2023-01-01T10:00:00Z"),
+                ),
+            ),
+        )
+        // Same path in two accounts = one file, both accounts recorded.
+        assertEquals(5, index.size)
+        assertEquals(
+            listOf("acct1", "acct2"),
+            index.first { it.path == "Photos/cat.jpg" }.accounts,
+        )
+        // Categories incl. Audio + Large.
+        assertEquals(
+            2, index.count {
+                com.chiller3.rsaf.home.inCategory(
+                    it, com.chiller3.rsaf.home.SabCategory.Photos,
+                )
+            },
+        )
+        assertEquals(
+            1, index.count {
+                com.chiller3.rsaf.home.inCategory(
+                    it, com.chiller3.rsaf.home.SabCategory.Audio,
+                )
+            },
+        )
+        assertEquals(
+            1, index.count {
+                com.chiller3.rsaf.home.inCategory(
+                    it, com.chiller3.rsaf.home.SabCategory.Large,
+                )
+            },
+        )
+        // Full search: text, type, account, date, size filters.
+        assertEquals(
+            2,
+            com.chiller3.rsaf.home.searchIndex(
+                index, com.chiller3.rsaf.home.SearchQuery(text = "cat"),
+                today,
+            ).size,
+        )
+        assertEquals(
+            1,
+            com.chiller3.rsaf.home.searchIndex(
+                index,
+                com.chiller3.rsaf.home.SearchQuery(
+                    category = com.chiller3.rsaf.home.SabCategory.Docs,
+                ),
+                today,
+            ).size,
+        )
+        assertEquals(
+            1,
+            com.chiller3.rsaf.home.searchIndex(
+                index,
+                com.chiller3.rsaf.home.SearchQuery(account = "acct2", text = "song"),
+                today,
+            ).size,
+        )
+        assertEquals(
+            2,
+            com.chiller3.rsaf.home.searchIndex(
+                index,
+                com.chiller3.rsaf.home.SearchQuery(
+                    date = com.chiller3.rsaf.home.DateFilter.Today,
+                ),
+                today,
+            ).size,
+        )
+        assertEquals(
+            1,
+            com.chiller3.rsaf.home.searchIndex(
+                index,
+                com.chiller3.rsaf.home.SearchQuery(
+                    size = com.chiller3.rsaf.home.SizeFilter.Over100Mb,
+                ),
+                today,
+            ).size,
+        )
+        assertTrue(
+            com.chiller3.rsaf.home.searchIndex(
+                index, com.chiller3.rsaf.home.SearchQuery(text = "zzzz"), today,
+            ).isEmpty(),
+        )
+        // Cleanup finds the duplicate pair + the very large film.
+        val groups = com.chiller3.rsaf.home.cleanupGroups(index, today)
+        assertTrue(groups.any { it.title == "Possible duplicates" })
+        assertTrue(groups.any { it.title == "Very large files" })
+        // Memories: same month-day, earlier year only.
+        val memoryIndex = com.chiller3.rsaf.home.mergeIndex(
+            mapOf(
+                "a" to listOf(
+                    rf(
+                        "old.jpg", 1, "image/jpeg",
+                        today.minusYears(2).toString() + "T10:00:00Z",
+                    ),
+                    rf("new.jpg", 1, "image/jpeg", today.toString() + "T10:00:00Z"),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf("old.jpg"),
+            com.chiller3.rsaf.home.memoriesOnThisDay(memoryIndex, today)
+                .map { it.name },
+        )
+        // Share timer expiry/countdown.
+        val created = 1_000_000L
+        val record = com.chiller3.rsaf.home.ShareRecord(
+            "f.pdf", "f.pdf", "acct1", "https://example.invalid/x",
+            created, com.chiller3.rsaf.home.shareExpiry(created, 24),
+        )
+        assertTrue(!com.chiller3.rsaf.home.shareExpired(record, created + 1000))
+        assertTrue(
+            com.chiller3.rsaf.home.shareExpired(record, created + 25 * 3_600_000L),
+        )
+        assertEquals(
+            "No timer",
+            com.chiller3.rsaf.home.shareCountdown(
+                record.copy(expiresAt = 0), created,
+            ),
         )
     }
 }

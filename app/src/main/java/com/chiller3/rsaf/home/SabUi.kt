@@ -51,6 +51,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -772,5 +777,34 @@ fun SabEmptyState(
                 GradientButton(actionLabel, onClick = onAction)
             }
         }
+    }
+}
+
+/**
+ * Staggered appear: fade + rise + slight scale, spring-settled.
+ * [index] staggers list/grid items by 45ms each (capped), so screens
+ * feel alive without hiding content for long. Reduced-motion = instant.
+ */
+@Composable
+fun Modifier.appearIn(index: Int = 0): Modifier {
+    val reducedMotion = rememberReducedMotion()
+    var shown by remember { mutableStateOf(reducedMotion) }
+    LaunchedEffect(Unit) {
+        if (!shown) {
+            delay((index.coerceAtMost(10) * 45).toLong())
+            shown = true
+        }
+    }
+    val progress by animateFloatAsState(
+        if (shown) 1f else 0f,
+        spring(dampingRatio = 0.82f, stiffness = 260f),
+        label = "appear",
+    )
+    return this.graphicsLayer {
+        alpha = progress
+        translationY = (1f - progress) * 34f
+        val scale = 0.96f + 0.04f * progress
+        scaleX = scale
+        scaleY = scale
     }
 }

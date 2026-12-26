@@ -737,6 +737,50 @@ object RcloneRpc {
         )
     }
 
+
+    /** Recursive listing of a whole remote (for the local search index). */
+    fun listFilesRecursive(remote: String): List<RemoteFile> {
+        val output = invoke(
+            "operations/list",
+            JSONObject()
+                .put("fs", "$remote:")
+                .put("remote", "")
+                .put(
+                    "opt",
+                    JSONObject().put("recurse", true).put("maxDepth", -1),
+                ),
+            notifyBackup = false,
+        )
+        val list = output.optJSONArray("list") ?: return emptyList()
+        return List(list.length()) { i ->
+            val o = list.getJSONObject(i)
+            RemoteFile(
+                path = o.optString("Path"),
+                name = o.optString("Name"),
+                size = o.optLong("Size", -1),
+                mimeType = o.optString("MimeType"),
+                modTime = o.optString("ModTime"),
+                isDir = o.optBoolean("IsDir"),
+            )
+        }
+    }
+
+    /**
+     * Anyone-with-link URL for a file in a real account remote
+     * (operations/publiclink). Union remotes do not support this, so the
+     * caller passes the account that actually holds the file.
+     */
+    fun publicLink(remote: String, path: String): String {
+        val output = invoke(
+            "operations/publiclink",
+            JSONObject().put("fs", "$remote:").put("remote", path),
+            notifyBackup = false,
+        )
+        return output.optString("url").ifEmpty {
+            throw IllegalStateException("Drive did not return a link")
+        }
+    }
+
     fun authorizeUrl(): String? {
         val output = invoke("config/oauthstatus", JSONObject())
 
