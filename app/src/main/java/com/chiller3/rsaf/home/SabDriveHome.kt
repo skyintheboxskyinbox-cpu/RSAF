@@ -771,7 +771,7 @@ private fun HomeTab(
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = if (compact) 6.dp else 14.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 18.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
     ) {
         item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
@@ -780,7 +780,7 @@ private fun HomeTab(
                 Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
                 Text(
                     when (accounts.size) {
-                        0 -> "Connect one account to start — add more anytime.\nNo storage on your phone."
+                        0 -> "One account is enough to start.\nAdd more anytime · No phone storage."
                         1 -> "1 Google account · One storage\nNo storage on your phone."
                         else -> "${accounts.size} Google accounts · One storage\nNo storage on your phone."
                     },
@@ -913,23 +913,23 @@ private fun HomeTab(
             ) {
                 CategoryCard(
                     SabIcon.Image, "Photos",
-                    count(SabCategory.Photos), p.blue, Modifier.width(96.dp),
+                    count(SabCategory.Photos), p.blue, Modifier.width(84.dp),
                 ) { onGallery("Photos") }
                 CategoryCard(
                     SabIcon.Play, "Videos",
-                    count(SabCategory.Videos), p.pink, Modifier.width(96.dp),
+                    count(SabCategory.Videos), p.pink, Modifier.width(84.dp),
                 ) { onGallery("Videos") }
                 CategoryCard(
                     SabIcon.Doc, "Docs",
-                    count(SabCategory.Docs), Color(0xFF9D7BFF), Modifier.width(96.dp),
+                    count(SabCategory.Docs), Color(0xFF9D7BFF), Modifier.width(84.dp),
                 ) { onGallery("Docs") }
                 CategoryCard(
                     SabIcon.Mic, "Audio",
-                    count(SabCategory.Audio), Color(0xFF2FBF9B), Modifier.width(96.dp),
+                    count(SabCategory.Audio), Color(0xFF2FBF9B), Modifier.width(84.dp),
                 ) { onGallery("Audio") }
                 CategoryCard(
                     SabIcon.Folder, "Large Files",
-                    count(SabCategory.Large), p.orange, Modifier.width(96.dp),
+                    count(SabCategory.Large), p.orange, Modifier.width(84.dp),
                 ) { onGallery("Large Files") }
             }
         }
@@ -1191,7 +1191,7 @@ private fun CategoryCard(
 ) {
     val p = sabPalette()
     Box(
-        modifier.height(112.dp).clip(RoundedCornerShape(24.dp))
+        modifier.height(102.dp).clip(RoundedCornerShape(24.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(color.copy(alpha = if (p.dark) 0.20f else 0.16f), p.glass),
