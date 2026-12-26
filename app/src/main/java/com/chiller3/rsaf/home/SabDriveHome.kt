@@ -664,13 +664,25 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                     }
                 }
             }
-            Box(
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = 14.dp),
-            ) {
-                SabDock(dockTab) { i ->
-                    sub = SubScreen.None
-                    tab = i
+            val dockHidden = sub == SubScreen.Viewer
+            val dockOffset by animateFloatAsState(
+                if (dockHidden) 1f else 0f,
+                spring(dampingRatio = 1f, stiffness = 800f),
+                label = "dock-hide",
+            )
+            if (dockOffset < 0.99f) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                        .padding(bottom = 14.dp)
+                        .androidx.compose.ui.graphics.graphicsLayer {
+                            translationY = dockOffset * 140f
+                            alpha = 1f - dockOffset
+                        },
+                ) {
+                    SabDock(dockTab) { i ->
+                        sub = SubScreen.None
+                        tab = i
+                    }
                 }
             }
             if (uploadVisible) {
@@ -920,6 +932,24 @@ private fun HomeTab(
                 ) { onGallery("Large Files") }
             }
         }
+        if (accounts.isNotEmpty()) {
+            item {
+                Text(
+                    when {
+                        indexScanning -> "Indexing your accounts — counts update as files are found"
+                        indexFiles.isNotEmpty() ->
+                            "${indexFiles.size} files indexed · " +
+                                if (accounts.size == 1) {
+                                    "1 account"
+                                } else {
+                                    "${accounts.size} accounts"
+                                }
+                        else -> "Counts appear after the first scan"
+                    },
+                    color = p.sub, fontSize = 12.sp,
+                )
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 GlassCard(Modifier.weight(1f).appearIn(1), radius = 24.dp, onClick = onMemories) {
@@ -1024,10 +1054,10 @@ private fun StorageRing(
     val p = sabPalette()
     val fraction = if (total > 0) (used.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
     val animated by animateFloatAsState(
-        fraction, spring(dampingRatio = 0.85f, stiffness = 90f), label = "ring",
+        fraction, spring(dampingRatio = 0.85f, stiffness = 400f), label = "ring",
     )
     val freeGb by animateFloatAsState(
-        free / 1_000_000_000f, spring(dampingRatio = 0.9f, stiffness = 90f), label = "countup",
+        free / 1_000_000_000f, spring(dampingRatio = 0.8f, stiffness = 200f), label = "countup",
     )
     Box(
         Modifier.size(if (compact) 112.dp else 138.dp).pressScale(onTap),

@@ -120,8 +120,9 @@ fun Modifier.pressScale(onClick: () -> Unit): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val reducedMotion = rememberReducedMotion()
     val scale by animateFloatAsState(
-        if (pressed && !reducedMotion) 0.97f else 1f,
-        spring(dampingRatio = 0.65f, stiffness = 550f),
+        if (pressed && !reducedMotion) 0.96f else 1f,
+        // MotionScheme.expressive fastSpatial token (0.6 / 800).
+        spring(dampingRatio = 0.6f, stiffness = 800f),
         label = "press",
     )
     return this.scale(scale).clickable(
@@ -572,7 +573,7 @@ fun SabDock(tab: Int, onTab: (Int) -> Unit) {
         if (reducedMotion) {
             spring(dampingRatio = 1f, stiffness = 10000f)
         } else {
-            spring(dampingRatio = 0.72f, stiffness = 320f)
+            spring(dampingRatio = 0.6f, stiffness = 800f)
         },
         label = "dock-pill",
     )
@@ -791,18 +792,18 @@ fun Modifier.appearIn(index: Int = 0): Modifier {
     var shown by remember { mutableStateOf(reducedMotion) }
     LaunchedEffect(Unit) {
         if (!shown) {
-            delay((index.coerceAtMost(10) * 45).toLong())
+            delay((index.coerceAtMost(8) * 35).toLong())
             shown = true
         }
     }
     val progress by animateFloatAsState(
         if (shown) 1f else 0f,
-        spring(dampingRatio = 0.82f, stiffness = 260f),
+        spring(dampingRatio = 0.8f, stiffness = 380f),
         label = "appear",
     )
     return this.graphicsLayer {
         alpha = progress
-        translationY = (1f - progress) * 34f
+        translationY = (1f - progress) * 36f // ~12dp rise
         val scale = 0.96f + 0.04f * progress
         scaleX = scale
         scaleY = scale

@@ -117,7 +117,8 @@ private object ThumbCache : LruCache<String, Bitmap>(32 * 1024) {
 }
 
 private fun loadThumbnail(context: Context, union: String, file: RcloneRpc.RemoteFile): Bitmap? {
-    val key = "$union:${file.path}"
+    // Cache key = account/union + path + size bucket, never a URL.
+    val key = "$union:${file.path}:${file.size}:360"
     ThumbCache.get(key)?.let { return it }
     val uri = docUriFor(union, file)
     val bitmap: Bitmap? = try {
@@ -410,7 +411,10 @@ private fun PhotoViewer(
 
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         ViewerTopBar(current.name, onBack)
-        HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
+        HorizontalPager(
+            state = pagerState, modifier = Modifier.weight(1f),
+            beyondViewportPageCount = 1,
+        ) { page ->
             val photo = list[page]
             var scale by remember(photo.path) { mutableFloatStateOf(1f) }
             var offset by remember(photo.path) { mutableStateOf(Offset.Zero) }
@@ -584,7 +588,7 @@ private fun VideoPlayerScreen(
                                     player.setSurface(holder.surface)
                                     player.setOnPreparedListener { mp ->
                                         duration = mp.duration.toLong()
-                                        if (resumeAt > 5_000 && resumeAt < duration - 5_000) {
+                                        if (resumeAt > 10_000 && resumeAt < duration - 30_000) {
                                             mp.seekTo(resumeAt.toInt())
                                             position = resumeAt
                                         }
@@ -740,7 +744,7 @@ private fun AudioPlayerScreen(
             player.setDataSource(context, docUriFor(unionName, file))
             player.setOnPreparedListener { mp ->
                 duration = mp.duration.toLong()
-                if (resumeAt > 5_000 && resumeAt < duration - 5_000) {
+                if (resumeAt > 10_000 && resumeAt < duration - 30_000) {
                     mp.seekTo(resumeAt.toInt())
                     position = resumeAt
                 }
@@ -886,7 +890,7 @@ private fun PdfViewerScreen(
                 renderer = PdfRenderer(fd)
             }
         } catch (e: Exception) {
-            error = "Could not open PDF: ${e.message}"
+            error = "Could not open this PDF. Password-protected PDFs cannot open inside SabDrive yet — use Open in another app. (${e.message})"
         }
         onDispose {
             runCatching { renderer?.close() }
@@ -903,7 +907,19 @@ private fun PdfViewerScreen(
                 CircularProgressIndicator(color = p.accent)
             }
             else -> {
-                val pagerState = rememberPagerState { pdf.pageCount }
+                val savedPage = remember(file.path) {
+                    context.getSharedPreferences(
+                        "sabdrive_pdf", android.content.Context.MODE_PRIVATE,
+                    ).getInt(file.path, 0)
+                }
+                val pagerState = rememberPagerState(
+                    initialPage = savedPage.coerceIn(0, (pdf.pageCount - 1).coerceAtLeast(0)),
+                ) { pdf.pageCount }
+                LaunchedEffect(pagerState.currentPage) {
+                    context.getSharedPreferences(
+                        "sabdrive_pdf", android.content.Context.MODE_PRIVATE,
+                    ).edit().putInt(file.path, pagerState.currentPage).apply()
+                }
                 HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
                     var scale by remember(page) { mutableFloatStateOf(1f) }
                     var offset by remember(page) { mutableStateOf(Offset.Zero) }

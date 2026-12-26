@@ -163,7 +163,7 @@ fun SearchScreen(
                     Text(
                         when {
                             !hasAccounts -> "Connect an account — then everything is searchable"
-                            scanning -> scanProgress ?: "Scanning your accounts…"
+                            scanning -> scanProgress ?: "Searching ${accountNames.size} accounts…"
                             index.isEmpty() -> "No files indexed yet"
                             else -> "${index.size} files indexed · instant search"
                         },
