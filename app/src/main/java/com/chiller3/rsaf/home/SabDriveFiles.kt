@@ -912,7 +912,6 @@ fun PreviewScreen(
             },
         )
     }
-}
 
     if (showShareTimer) {
         var timerHours by remember { mutableStateOf(24L) }
@@ -1033,6 +1032,7 @@ fun PreviewScreen(
             },
         )
     }
+}
 
 @Composable
 private fun PreviewAction(
