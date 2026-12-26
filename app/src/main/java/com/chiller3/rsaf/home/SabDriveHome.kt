@@ -661,9 +661,9 @@ private fun HomeTab(
                             Spacer(Modifier.width(9.dp))
                             Text(
                                 "${accounts.size} Accounts", color = p.text, maxLines = 1,
-                                fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f), maxLines = 1,
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             )
+                            Spacer(Modifier.weight(1f))
                             SabIconView(SabIcon.ChevronRight, p.sub, size = 17.dp)
                         }
                         Spacer(Modifier.height(10.dp))
@@ -680,9 +680,10 @@ private fun HomeTab(
                             Spacer(Modifier.width(9.dp))
                             Text(
                                 "$healthy Healthy", color = p.text,
-                                fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f), maxLines = 1,
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
                             )
+                            Spacer(Modifier.weight(1f))
                             SabIconView(SabIcon.ChevronRight, p.sub, size = 17.dp)
                         }
                     }
