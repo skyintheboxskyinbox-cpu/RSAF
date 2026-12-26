@@ -51,6 +51,7 @@ class ScreenshotTest {
                 "trash" to "trash",
                 "add" to "add",
                 "backup" to "backup",
+                "gallery" to "gallery",
             )
             for (theme in listOf("dark", "light")) {
                 for ((screen, label) in screens) {

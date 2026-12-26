@@ -140,7 +140,7 @@ fun GradientButton(
 
 /** Heading with second part in purple-pink gradient, like the images. */
 @Composable
-fun GradientHeading(first: String, second: String, fontSize: Int = 38) {
+fun GradientHeading(first: String, second: String, fontSize: Int = 34) {
     val p = sabPalette()
     Text(
         buildAnnotatedString {
@@ -165,12 +165,12 @@ fun TopBar(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SabLogo(size = 42.dp)
+        SabLogo(size = 36.dp)
         Spacer(Modifier.width(10.dp))
-        Text("SabDrive", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        Text("SabDrive", color = p.text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.weight(1f))
         GlassCircle(SabIcon.Search, p.text, onSearch)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Box {
             GlassCircle(SabIcon.Bell, p.text, onBell)
             if (bellDot) {
@@ -183,7 +183,7 @@ fun TopBar(
         Spacer(Modifier.width(10.dp))
         // Sunset avatar; tap toggles dark/light (persisted).
         Box(
-            Modifier.size(44.dp).shadow(8.dp, CircleShape, clip = false).clip(CircleShape)
+            Modifier.size(40.dp).shadow(8.dp, CircleShape, clip = false).clip(CircleShape)
                 .border(1.dp, p.rim, CircleShape)
                 .pressScale(onAvatar),
         ) {
@@ -210,7 +210,7 @@ fun TopBar(
 }
 
 @Composable
-fun GlassCircle(icon: SabIcon, tint: Color, onClick: () -> Unit, size: Dp = 44.dp) {
+fun GlassCircle(icon: SabIcon, tint: Color, onClick: () -> Unit, size: Dp = 40.dp) {
     val p = sabPalette()
     Box(
         Modifier.size(size).shadow(8.dp, CircleShape, clip = false).clip(CircleShape)
@@ -270,7 +270,7 @@ fun SabDock(tab: Int, onTab: (Int) -> Unit) {
     )
     val shape = RoundedCornerShape(34.dp)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp)
             .shadow(20.dp, shape, clip = false)
             .clip(shape)
             .background(p.glassStrong)
@@ -299,7 +299,7 @@ fun SabDock(tab: Int, onTab: (Int) -> Unit) {
                 Text(
                     label,
                     color = if (selected) Color.White else p.sub,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 )
             }
@@ -320,9 +320,9 @@ fun SearchPill(placeholder: String, onClick: () -> Unit) {
     ) {
         SabIconView(SabIcon.Search, p.sub, size = 20.dp)
         Spacer(Modifier.width(10.dp))
-        Text(placeholder, color = p.sub, fontSize = 14.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
+        Text(placeholder, color = p.sub, fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
         Box(
-            Modifier.size(38.dp).clip(CircleShape)
+            Modifier.size(34.dp).clip(CircleShape)
                 .background(p.accent.copy(alpha = if (p.dark) 0.22f else 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -355,11 +355,11 @@ fun GradientBar(fraction: Float, modifier: Modifier = Modifier, height: Dp = 8.d
 fun SectionTitle(title: String, trailing: String? = null, onTrailing: (() -> Unit)? = null) {
     val p = sabPalette()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+        Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.weight(1f))
         if (trailing != null) {
             Text(
-                trailing, color = p.sub, fontSize = 13.sp,
+                trailing, color = p.sub, fontSize = 12.5.sp,
                 modifier = if (onTrailing != null) Modifier.pressScale(onTrailing) else Modifier,
             )
         }

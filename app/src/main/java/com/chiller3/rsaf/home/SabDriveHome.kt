@@ -102,7 +102,7 @@ data class AccountInfo(
     val error: String?,
 )
 
-enum class SubScreen { None, Trash, AddAccount, Backup, Preview }
+enum class SubScreen { None, Trash, AddAccount, Backup, Preview, Gallery, Viewer }
 
 class Flag {
     @Volatile var value: Boolean = false
@@ -111,7 +111,11 @@ class Flag {
 fun formatBytes(bytes: Long?): String {
     if (bytes == null || bytes < 0) return "—"
     val gb = bytes / 1_000_000_000.0
-    if (gb >= 1) return String.format("%.1f GB", gb)
+    if (bytes == 0L) return "0 GB"
+    if (gb >= 1) {
+        return if (gb % 1.0 == 0.0) String.format("%.0f GB", gb)
+        else String.format("%.1f GB", gb)
+    }
     val mb = bytes / 1_000_000.0
     if (mb >= 1) return String.format("%.0f MB", mb)
     if (bytes >= 1000) return "${bytes / 1000} KB"
@@ -224,11 +228,16 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                 "trash" -> SubScreen.Trash
                 "add" -> SubScreen.AddAccount
                 "backup" -> SubScreen.Backup
+                "gallery" -> SubScreen.Gallery
                 else -> SubScreen.None
             },
         )
     }
     var previewFile by remember { mutableStateOf<RcloneRpc.RemoteFile?>(null) }
+    var viewerFile by remember { mutableStateOf<RcloneRpc.RemoteFile?>(null) }
+    var viewerSiblings by remember { mutableStateOf<List<RcloneRpc.RemoteFile>>(emptyList()) }
+    var galleryTitle by remember { mutableStateOf("Gallery") }
+    var viewerReturn by remember { mutableStateOf(SubScreen.Gallery) }
     var loading by remember { mutableStateOf(true) }
     var accounts by remember { mutableStateOf<List<AccountInfo>>(emptyList()) }
     var unionName by remember { mutableStateOf<String?>(null) }
@@ -377,7 +386,7 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
     }
 
     val dockTab = when (sub) {
-        SubScreen.Trash, SubScreen.Preview -> 1
+        SubScreen.Trash, SubScreen.Preview, SubScreen.Gallery, SubScreen.Viewer -> 1
         SubScreen.AddAccount -> 2
         SubScreen.Backup -> 0
         SubScreen.None -> tab
@@ -389,7 +398,7 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(
                     Modifier.fillMaxSize()
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 16.dp)
                         .padding(bottom = 104.dp),
                 ) {
                     AnimatedContent(targetState = sub to tab, label = "screen") { (currentSub, currentTab) ->
@@ -423,6 +432,43 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                                         unionName = unionName!!,
                                         onBack = { sub = SubScreen.None },
                                         onChanged = { filesReload++; sub = SubScreen.None },
+                                        onOpenViewer = { f ->
+                                            viewerReturn = SubScreen.Preview
+                                            viewerFile = f
+                                            viewerSiblings = rootFiles
+                                            sub = SubScreen.Viewer
+                                        },
+                                    )
+                                } else {
+                                    LaunchedEffect(Unit) { sub = SubScreen.None }
+                                }
+                            }
+                            SubScreen.Gallery -> GalleryScreen(
+                                title = galleryTitle,
+                                media = rootFiles.filter {
+                                    !it.isDir && (isPhoto(it) || isVideo(it))
+                                },
+                                unionName = unionName,
+                                onBack = { sub = SubScreen.None },
+                                onOpen = { file, siblings ->
+                                    viewerReturn = SubScreen.Gallery
+                                    viewerFile = file
+                                    viewerSiblings = siblings
+                                    sub = SubScreen.Viewer
+                                },
+                                onTopSearch = { sub = SubScreen.None; tab = 1 },
+                                onBell = { showBell = true },
+                                onAvatar = onToggleTheme,
+                                bellDot = sick.isNotEmpty(),
+                            )
+                            SubScreen.Viewer -> {
+                                val file = viewerFile
+                                if (file != null && unionName != null) {
+                                    ViewerScreen(
+                                        file = file,
+                                        siblings = viewerSiblings,
+                                        unionName = unionName!!,
+                                        onBack = { sub = viewerReturn },
                                     )
                                 } else {
                                     LaunchedEffect(Unit) { sub = SubScreen.None }
@@ -439,6 +485,10 @@ fun SabDriveApp(initialScreen: String? = null, onToggleTheme: () -> Unit = {}) {
                                     onFiles = { tab = 1 },
                                     onUpload = { startUpload() },
                                     onBackup = { sub = SubScreen.Backup },
+                                    onGallery = { title ->
+                                        galleryTitle = title
+                                        sub = SubScreen.Gallery
+                                    },
                                     onAddAccount = { sub = SubScreen.AddAccount },
                                     onBuildUnion = { buildUnion() },
                                     onTopSearch = { tab = 1 },
@@ -543,6 +593,7 @@ private fun HomeTab(
     onFiles: () -> Unit,
     onUpload: () -> Unit,
     onBackup: () -> Unit,
+    onGallery: (String) -> Unit,
     onAddAccount: () -> Unit,
     onBuildUnion: () -> Unit,
     onTopSearch: () -> Unit,
@@ -564,7 +615,7 @@ private fun HomeTab(
         item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
             Column {
-                GradientHeading("Unified\n", "Cloud Storage", 40)
+                GradientHeading("Unified\n", "Cloud Storage", 36)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "${accounts.size} Google accounts · One storage\nNo storage on your phone.",
@@ -579,20 +630,20 @@ private fun HomeTab(
         item {
             GlassCard(Modifier.fillMaxWidth(), radius = 30.dp) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StorageRing(total = total, used = used, free = free, onTap = onAccounts)
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SabIconView(SabIcon.Layers, p.sub, size = 19.dp)
                             Spacer(Modifier.width(7.dp))
-                            Text("Total Storage", color = p.sub, fontSize = 13.5.sp)
+                            Text("Total Storage", color = p.sub, fontSize = 12.5.sp, maxLines = 1)
                         }
                         val (num, unit) = gbParts(total)
                         Text(
-                            "$num $unit", color = p.text, fontSize = 27.sp,
+                            "$num $unit", color = p.text, fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Spacer(Modifier.height(10.dp))
@@ -610,8 +661,8 @@ private fun HomeTab(
                             Spacer(Modifier.width(9.dp))
                             Text(
                                 "${accounts.size} Accounts", color = p.text,
-                                fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
+                                fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f), maxLines = 1,
                             )
                             SabIconView(SabIcon.ChevronRight, p.sub, size = 17.dp)
                         }
@@ -629,8 +680,8 @@ private fun HomeTab(
                             Spacer(Modifier.width(9.dp))
                             Text(
                                 "$healthy Healthy", color = p.text,
-                                fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
+                                fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f), maxLines = 1,
                             )
                             SabIconView(SabIcon.ChevronRight, p.sub, size = 17.dp)
                         }
@@ -675,12 +726,12 @@ private fun HomeTab(
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 CategoryCard(
                     SabIcon.Image, "Photos",
-                    count { isPhoto(it) }, p.blue, Modifier.weight(1f), onFiles,
-                )
+                    count { isPhoto(it) }, p.blue, Modifier.weight(1f),
+                ) { onGallery("Photos") }
                 CategoryCard(
                     SabIcon.Play, "Videos",
-                    count { isVideo(it) }, p.pink, Modifier.weight(1f), onFiles,
-                )
+                    count { isVideo(it) }, p.pink, Modifier.weight(1f),
+                ) { onGallery("Videos") }
                 CategoryCard(
                     SabIcon.Doc, "Docs",
                     count { isDoc(it) }, Color(0xFF9D7BFF), Modifier.weight(1f), onFiles,
@@ -731,8 +782,8 @@ private fun LegendRow(color: Color, label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(13.dp).clip(RoundedCornerShape(4.dp)).background(color))
         Spacer(Modifier.width(8.dp))
-        Text(label, color = p.sub, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-        Text(value, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = p.sub, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+        Text(value, color = p.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -747,11 +798,11 @@ private fun StorageRing(total: Long, used: Long, free: Long, onTap: () -> Unit) 
         free / 1_000_000_000f, spring(dampingRatio = 0.9f, stiffness = 90f), label = "countup",
     )
     Box(
-        Modifier.size(162.dp).pressScale(onTap),
+        Modifier.size(136.dp).pressScale(onTap),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = 17.dp.toPx()
+            val stroke = 15.dp.toPx()
             val inset = stroke / 2 + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             val topLeft = Offset(inset, inset)
@@ -807,7 +858,7 @@ private fun ActionTile(
     val p = sabPalette()
     val shape = RoundedCornerShape(22.dp)
     Column(
-        modifier.height(78.dp)
+        modifier.height(74.dp)
             .then(
                 if (filled) {
                     Modifier.clip(shape).background(p.gradient)
@@ -825,7 +876,7 @@ private fun ActionTile(
         Spacer(Modifier.height(6.dp))
         Text(
             label, color = if (filled) Color.White else p.text,
-            fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
         )
     }
 }
@@ -837,7 +888,7 @@ private fun CategoryCard(
 ) {
     val p = sabPalette()
     Box(
-        modifier.height(112.dp).clip(RoundedCornerShape(22.dp))
+        modifier.height(104.dp).clip(RoundedCornerShape(22.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(color.copy(alpha = if (p.dark) 0.20f else 0.16f), p.glass),
@@ -868,9 +919,9 @@ private fun CategoryCard(
         Column(Modifier.padding(12.dp)) {
             SabIconView(icon, color, size = 26.dp)
             Spacer(Modifier.height(8.dp))
-            Text(label, color = p.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+            Text(label, color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(count, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            Text(count, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
         }
     }
 }
@@ -920,7 +971,7 @@ private fun AccountsTab(
         item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
             Column {
-                GradientHeading("My ", "Accounts", 38)
+                GradientHeading("My ", "Accounts", 34)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "${accounts.size} Google Drive accounts · Smart upload routing",
@@ -980,12 +1031,12 @@ private fun AccountsTab(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         SabIconView(SabIcon.CheckCircle, p.green, size = 19.dp)
                         Spacer(Modifier.width(7.dp))
-                        Text("$healthy Healthy", color = p.green, fontSize = 14.5.sp,
+                        Text("$healthy Healthy", color = p.green, fontSize = 13.sp,
                             fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         SabIconView(SabIcon.Warning, p.amber, size = 19.dp)
                         Spacer(Modifier.width(7.dp))
-                        Text("${sick.size} Need attention", color = p.amber, fontSize = 14.5.sp,
+                        Text("${sick.size} Need attention", color = p.amber, fontSize = 13.sp, maxLines = 1,
                             fontWeight = FontWeight.Bold)
                     }
                 }

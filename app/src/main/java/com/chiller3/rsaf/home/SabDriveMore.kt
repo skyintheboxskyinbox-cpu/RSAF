@@ -300,11 +300,11 @@ fun TrashScreen(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    GradientHeading("Trash", "", 38)
+                    GradientHeading("Trash", "", 34)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "Deleted files can be restored for 30 days",
-                        color = p.sub, fontSize = 14.5.sp,
+                        color = p.sub, fontSize = 13.sp,
                     )
                 }
                 Box(contentAlignment = Alignment.Center) {
@@ -471,7 +471,7 @@ fun AddAccountScreen(
         item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
             Column {
-                GradientHeading("Add ", "Account", 38)
+                GradientHeading("Add ", "Account", 34)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Connect another Google Drive securely",
@@ -485,7 +485,7 @@ fun AddAccountScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                GlassCard(Modifier.size(104.dp), radius = 30.dp) {
+                GlassCard(Modifier.size(96.dp), radius = 30.dp) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         SabIconView(SabIcon.Cloud, p.accent, size = 58.dp)
                     }
@@ -494,7 +494,7 @@ fun AddAccountScreen(
                     Modifier.weight(1f).height(2.dp).padding(horizontal = 6.dp)
                         .background(p.gradientSoft),
                 )
-                GlassCard(Modifier.size(104.dp), radius = 30.dp) {
+                GlassCard(Modifier.size(96.dp), radius = 30.dp) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             "G", fontSize = 52.sp, fontWeight = FontWeight.ExtraBold,
@@ -516,7 +516,7 @@ fun AddAccountScreen(
                     )
                     Spacer(Modifier.height(9.dp))
                     Text(
-                        "Bring your files together.", color = p.text, fontSize = 23.sp,
+                        "Bring your files together.", color = p.text, fontSize = 20.sp, maxLines = 1,
                         fontWeight = FontWeight.ExtraBold,
                     )
                     Spacer(Modifier.height(7.dp))
@@ -681,7 +681,7 @@ fun BackupScreen(
         item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
             Column {
-                GradientHeading("Backup ", "Center", 38)
+                GradientHeading("Backup ", "Center", 34)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Your memories, securely protected",
@@ -725,7 +725,7 @@ fun BackupScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (hasUnion) "Ready" else "No backup yet",
-                        color = p.text, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold,
+                        color = p.text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                     )
                     Spacer(Modifier.height(5.dp))
                     Text(

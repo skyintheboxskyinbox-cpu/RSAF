@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -162,12 +163,12 @@ fun FilesTab(
             item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
             item {
                 Column {
-                    GradientHeading("All ", "Files", 38)
+                    GradientHeading("All ", "Files", 34)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         when {
                             unionName == null ->
-                                "Account jod ke ek storage banao, files yahin dikhengi"
+                                "Account jodo, files yahin dikhengi"
                             path.isNotEmpty() -> path
                             else -> "${files.count { !it.isDir }} files · One storage · " +
                                 "No downloads needed"
@@ -211,7 +212,10 @@ fun FilesTab(
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                ) {
                     FileFilter.entries.forEach { f ->
                         val selected = filter == f
                         Box(
@@ -231,7 +235,7 @@ fun FilesTab(
                                     },
                                 )
                                 .pressScale { filter = f }
-                                .padding(horizontal = 19.dp, vertical = 10.dp),
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
                         ) {
                             Text(
                                 f.label,
@@ -553,6 +557,7 @@ fun PreviewScreen(
     unionName: String,
     onBack: () -> Unit,
     onChanged: () -> Unit,
+    onOpenViewer: (RcloneRpc.RemoteFile) -> Unit = {},
 ) {
     val p = sabPalette()
     val context = LocalContext.current
@@ -630,7 +635,8 @@ fun PreviewScreen(
             Box(
                 Modifier.fillMaxWidth().height(300.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .border(1.dp, p.rim, RoundedCornerShape(28.dp)),
+                    .border(1.dp, p.rim, RoundedCornerShape(28.dp))
+                    .pressScale { onOpenViewer(file) },
             ) {
                 val bmp = bitmap
                 if (bmp != null) {
@@ -739,6 +745,23 @@ fun PreviewScreen(
                         Text(unionName, color = p.sub, fontSize = 13.5.sp)
                     }
                     Spacer(Modifier.height(18.dp))
+                    GradientButton(
+                        when {
+                            isVideo(file) -> "Play karo"
+                            isPhoto(file) -> "Photo kholo"
+                            isAudio(file) -> "Audio suno"
+                            isPdf(file) -> "PDF kholo"
+                            isText(file) -> "Padho"
+                            else -> "Kholo"
+                        },
+                        Modifier.fillMaxWidth(),
+                        icon = if (isVideo(file) || isAudio(file)) {
+                            SabIcon.Play
+                        } else {
+                            SabIcon.Image
+                        },
+                    ) { onOpenViewer(file) }
+                    Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                         PreviewAction(SabIcon.Download, "Download", p.accent, Modifier.weight(1f)) {
                             openExternal()
