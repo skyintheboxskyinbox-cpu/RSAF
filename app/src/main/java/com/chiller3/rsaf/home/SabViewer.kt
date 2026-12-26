@@ -906,7 +906,14 @@ private fun TextViewerScreen(
                 context.contentResolver.openInputStream(docUriFor(unionName, file))
                     ?.use { input ->
                         val cap = 512 * 1024
-                        val bytes = input.readNBytes(cap + 1)
+                        val buffer = ByteArray(cap + 1)
+                        var total = 0
+                        while (total < buffer.size) {
+                            val read = input.read(buffer, total, buffer.size - total)
+                            if (read < 0) break
+                            total += read
+                        }
+                        val bytes = buffer.copyOf(total)
                         val truncated = bytes.size > cap
                         String(bytes, 0, minOf(bytes.size, cap), Charsets.UTF_8) +
                             if (truncated) "\n\n… (badi file, pehla hissa dikha rahe hain)" else ""
