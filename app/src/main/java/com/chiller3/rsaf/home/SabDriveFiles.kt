@@ -996,7 +996,7 @@ fun PreviewScreen(
                                     val now = System.currentTimeMillis()
                                     val record = ShareRecord(
                                         path = file.path, name = file.name,
-                                        account = shareAccount, url = url,
+                                        account = shareAccount!!, url = url,
                                         createdAt = now,
                                         expiresAt = shareExpiry(now, timerHours),
                                     )
