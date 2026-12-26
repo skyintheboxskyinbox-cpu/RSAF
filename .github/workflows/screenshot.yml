@@ -87,11 +87,11 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           # Debug build only since release builds require a signing key.
-          # Tall 1080x2400 @420dpi via wm override so Home shows the
+          # Tall 720x1920 @280dpi (=411x1097dp) via wm override so Home shows the
           # category cards + forecast like the GPT images. (pixel_6
           # profile hung the emulator twice on 26 Dec 2026; the default
           # profile + wm override boots reliably.)
-          script: adb shell wm size 1080x2400; adb shell wm density 420; sleep 3; adb shell wm size; ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.chiller3.rsaf.ScreenshotTest; mkdir -p screenshots; find app/build \( -name 'sabdrive-*.png' -o -name 'sabdrive-provider.txt' \) -exec cp {} screenshots/ \; ; for f in home files accounts trash add backup gallery; do for th in dark light; do adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-$f-$th.png screenshots/ || true; done; done; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-provider.txt screenshots/ || true; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-error.txt screenshots/ || true; adb logcat -d > screenshots/logcat.txt || true; ls -lh screenshots/; test -f screenshots/sabdrive-home.png
+          script: adb shell wm size 720x1920; adb shell wm density 280; sleep 3; adb shell wm size; ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.chiller3.rsaf.ScreenshotTest; mkdir -p screenshots; find app/build \( -name 'sabdrive-*.png' -o -name 'sabdrive-provider.txt' \) -exec cp {} screenshots/ \; ; for f in home files accounts trash add backup gallery; do for th in dark light; do adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-$f-$th.png screenshots/ || true; done; done; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-provider.txt screenshots/ || true; adb pull /sdcard/Android/data/com.chiller3.rsaf.debug/files/sabdrive-error.txt screenshots/ || true; adb logcat -d > screenshots/logcat.txt || true; ls -lh screenshots/; test -f screenshots/sabdrive-home.png
 
       - name: Upload screenshots
         if: always()

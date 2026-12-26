@@ -385,10 +385,10 @@ fun SabBackground(content: @Composable () -> Unit) {
             )
 
             // ---- Hero orb: sunset over mountains, top-right. ----
-            val cx = w * 0.84f
-            val cy = h * 0.115f
-            val r = w * 0.44f
-            val orbAlpha = if (p.dark) 0.92f else 0.55f
+            val cx = w * 0.90f
+            val cy = h * 0.085f
+            val r = w * 0.33f
+            val orbAlpha = if (p.dark) 0.58f else 0.40f
             // Halo behind the orb.
             drawCircle(
                 Brush.radialGradient(
@@ -417,8 +417,8 @@ fun SabBackground(content: @Composable () -> Unit) {
                             Color(0xFF1B2A5E).copy(alpha = orbAlpha),
                             Color(0xFF5B4BC4).copy(alpha = orbAlpha),
                             Color(0xFFC65BD8).copy(alpha = orbAlpha),
-                            Color(0xFFFF9E6B).copy(alpha = orbAlpha),
-                            Color(0xFFFFD29B).copy(alpha = orbAlpha),
+                            Color(0xFFE88CA0).copy(alpha = orbAlpha),
+                            Color(0xFFFFC9A3).copy(alpha = orbAlpha),
                         ),
                         startY = cy - r,
                         endY = cy + r * 0.55f,
@@ -427,7 +427,7 @@ fun SabBackground(content: @Composable () -> Unit) {
                     size = Size(r * 2, r * 2),
                 )
                 // Sun + glow, low on the horizon like the images.
-                val sun = Offset(cx + r * 0.18f, cy + r * 0.30f)
+                val sun = Offset(cx + r * 0.10f, cy + r * 0.34f)
                 drawCircle(
                     Brush.radialGradient(
                         listOf(
@@ -441,7 +441,7 @@ fun SabBackground(content: @Composable () -> Unit) {
                     radius = r * 0.62f,
                     center = sun,
                 )
-                drawCircle(Color(0xFFFFF3D6).copy(alpha = orbAlpha), r * 0.11f, sun)
+                drawCircle(Color(0xFFFFF3D6).copy(alpha = orbAlpha), r * 0.075f, sun)
                 // Far ridge (lighter, hazy).
                 val far = Path().apply {
                     moveTo(cx - r, cy + r * 0.72f)
@@ -591,7 +591,7 @@ fun SabDock(tab: Int, onTab: (Int) -> Unit) {
             Modifier.offset {
                 IntOffset((cell.toPx() * pillFraction).roundToInt(), 0)
             }
-                .width(cell).height(61.dp)
+                .width(cell).height(66.dp)
                 .clip(RoundedCornerShape(29.dp))
                 .background(p.gradient)
                 .border(1.dp, specularRim(p), RoundedCornerShape(29.dp)),

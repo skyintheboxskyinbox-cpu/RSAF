@@ -621,7 +621,7 @@ private fun HomeTab(
         item { TopBar(onTopSearch, onBell, onAvatar, bellDot) }
         item {
             Column {
-                GradientHeading("Unified\n", "Cloud Storage", if (compact) 28 else 38)
+                GradientHeading("Unified\n", "Cloud Storage", if (compact) 28 else 35)
                 Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
                 Text(
                     "${accounts.size} Google accounts · One storage\nNo storage on your phone.",
@@ -831,11 +831,11 @@ private fun StorageRing(
         free / 1_000_000_000f, spring(dampingRatio = 0.9f, stiffness = 90f), label = "countup",
     )
     Box(
-        Modifier.size(if (compact) 112.dp else 148.dp).pressScale(onTap),
+        Modifier.size(if (compact) 112.dp else 138.dp).pressScale(onTap),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = if (compact) 13.dp.toPx() else 16.dp.toPx()
+            val stroke = if (compact) 13.dp.toPx() else 13.5.dp.toPx()
             val inset = stroke / 2 + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             val topLeft = Offset(inset, inset)
@@ -920,7 +920,7 @@ private fun ActionTile(
     val p = sabPalette()
     val shape = RoundedCornerShape(22.dp)
     Column(
-        modifier.height(if (compact) 64.dp else 80.dp)
+        modifier.height(if (compact) 64.dp else 74.dp)
             .then(
                 if (filled) {
                     Modifier.clip(shape).background(p.gradient)
